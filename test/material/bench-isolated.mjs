@@ -22,20 +22,20 @@ const runs = Number(readArg('--runs', '5'))
 const includeOff = hasFlag('--include-off')
 
 const corpusNames = corpusArg === 'all'
-  ? ['noop', 'normal', 'malformed', 'scan']
+  ? ['noop', 'prose', 'normal', 'malformed', 'scan']
   : corpusArg.split(',').map((name) => name.trim()).filter(Boolean)
 
 const pluginCases = [
-  { key: 'guard', label: 'japanese-boundary-guard', options: { mode: 'japanese-boundary-guard', postprocess: true } },
-  { key: 'boundary', label: 'japanese-boundary', options: { mode: 'japanese-boundary', postprocess: true } },
-  { key: 'aggressive', label: 'aggressive', options: { mode: 'aggressive', postprocess: true } },
-  { key: 'compatible', label: 'compatible', options: { mode: 'compatible', postprocess: true } }
+  { label: 'japanese-boundary-guard', options: { mode: 'japanese-boundary-guard', postprocess: true } },
+  { label: 'japanese-boundary', options: { mode: 'japanese-boundary', postprocess: true } },
+  { label: 'aggressive', options: { mode: 'aggressive', postprocess: true } },
+  { label: 'compatible', options: { mode: 'compatible', postprocess: true } }
 ]
 
 if (includeOff) {
   pluginCases.push(
-    { key: 'guard-off', label: 'japanese-boundary-guard off', options: { mode: 'japanese-boundary-guard', postprocess: false } },
-    { key: 'aggressive-off', label: 'aggressive off', options: { mode: 'aggressive', postprocess: false } }
+    { label: 'japanese-boundary-guard off', options: { mode: 'japanese-boundary-guard', postprocess: false } },
+    { label: 'aggressive off', options: { mode: 'aggressive', postprocess: false } }
   )
 }
 
@@ -57,10 +57,12 @@ const runWorker = ({ plugin, label, corpus, options }) => new Promise((resolve, 
       options
     }
   })
-  worker.once('message', resolve)
+  let result
+  worker.once('message', sample => { result = sample })
   worker.once('error', reject)
-  worker.once('exit', (code) => {
-    if (code !== 0) reject(new Error(`worker failed for ${label} / ${corpus}: exit ${code}`))
+  worker.once('exit', code => {
+    if (code === 0 && result) resolve(result)
+    else reject(new Error(`worker failed for ${label} / ${corpus}: exit ${code}`))
   })
 })
 
@@ -79,20 +81,30 @@ const summarize = (samples) => {
   }
 }
 
-const measureCase = async (job) => {
-  const samples = []
-  for (let run = 0; run < runs; run++) samples.push(await runWorker(job))
-  return summarize(samples)
+// Run one worker at a time. Pair the same corpus and mode in alternating order.
+const measureCase = async (job, baseline) => {
+  const current = []
+  const previous = []
+  const deltas = []
+  for (let run = 0; run < runs; run++) {
+    if (baseline && run % 2 === 0) previous.push(await runWorker(baseline))
+    current.push(await runWorker(job))
+    if (baseline && run % 2 === 1) previous.push(await runWorker(baseline))
+    if (baseline) deltas.push(100 * (current[run].avgDocMs / previous[run].avgDocMs - 1))
+  }
+  if (baseline) {
+    const spread = [Math.min(...deltas), Math.max(...deltas)].map(n => n.toFixed(1)).join('..')
+    printRow(summarize(previous), 'baseline')
+    printRow(summarize(current), `current paired=${median(deltas).toFixed(1)}% range=${spread}%`)
+  } else {
+    printRow(summarize(current))
+  }
 }
 
-const printRows = (rows, baselineRows) => {
-  for (const row of rows) {
-    const baseline = baselineRows && baselineRows.get(`${row.corpus}\0${row.label}`)
-    const delta = baseline ? ` delta=${(((row.avgDocMs - baseline.avgDocMs) / baseline.avgDocMs) * 100).toFixed(1)}%` : ''
-    console.log(
-      `${row.label.padEnd(28)} docs=${String(row.docs).padStart(2)} total=${row.totalMs.toFixed(2).padStart(8)}ms avg=${row.avgDocMs.toFixed(4).padStart(8)}ms docs/s=${row.docsPerSec.toFixed(1).padStart(8)}${delta}`
-    )
-  }
+const printRow = (row, suffix = '') => {
+  console.log(
+    `${row.label.padEnd(28)} docs=${String(row.docs).padStart(2)} total=${row.totalMs.toFixed(2).padStart(8)}ms avg=${row.avgDocMs.toFixed(4).padStart(8)}ms docs/s=${row.docsPerSec.toFixed(1).padStart(8)} ${suffix}`.trimEnd()
+  )
 }
 
 console.log(`isolated benchmark | iterations=${iterations} runs=${runs} warmup=${warmup}`)
@@ -101,32 +113,9 @@ console.log('Each case is measured in a fresh Node.js worker isolate, so prototy
 
 for (const corpus of corpusNames) {
   console.log(`\ncorpus=${corpus}`)
-  const baselineRows = baselinePath
-    ? new Map(await Promise.all(pluginCases.map(async (testCase) => {
-      const row = await measureCase({
-        plugin: baselinePath,
-        label: testCase.label,
-        corpus,
-        options: testCase.options
-      })
-      return [`${row.corpus}\0${row.label}`, row]
-    })))
-    : null
-
-  const rows = [
-    await measureCase({ plugin: 'none', label: 'markdown-it', corpus, options: {} }),
-    ...await Promise.all(pluginCases.map((testCase) => measureCase({
-      plugin: pluginPath,
-      label: testCase.label,
-      corpus,
-      options: testCase.options
-    })))
-  ]
-
-  if (baselineRows) {
-    console.log('baseline:')
-    printRows([...baselineRows.values()])
-    console.log('current:')
+  await measureCase({ plugin: 'none', label: 'markdown-it', corpus, options: {} })
+  for (const testCase of pluginCases) {
+    const job = { ...testCase, corpus, plugin: pluginPath }
+    await measureCase(job, baselinePath && { ...job, plugin: baselinePath })
   }
-  printRows(rows, baselineRows)
 }

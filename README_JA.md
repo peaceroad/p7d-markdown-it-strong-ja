@@ -187,7 +187,7 @@ Step 1〜7は完成済みトークン列を書き換える処理ではなく、i
 
 ### Step 6: 単一 `*` だけ向きを追加補正する
 
-ラン長が1の `*` では、壊れた入力による開閉方向の逆転を抑えるため、同じ行にある直前の `*` と、その間の日本語文脈も確認します。この追加補正は `japanese-boundary` / `japanese-boundary-guard`（=`japanese`）/ `aggressive` で有効です。`compatible` はStep 1で終了するため適用しません。
+単独の `*` では、開始と終了の取り違えを防ぐため、同じ行の直前の単独の `*` と、そこから現在位置までの日本語の有無も確認します。この補正は `japanese-boundary` と `japanese-boundary-guard`（別名 `japanese`）で有効です。
 
 ここで確定する例:
 
@@ -224,15 +224,15 @@ Step 1〜7は完成済みトークン列を書き換える処理ではなく、i
 - Input: `**[**[x](v)](u)**`
 - Output: `<p><strong>[</strong><a href="v">x</a>](u)**</p>`
 
-### Step 9: リンク周辺の既知の崩れだけを後処理する
+### Step 9: 既知のパターンに沿って強調を補正する
 
-ここから処理対象が変わります。Step 1〜8はinline解析、Step 9はcore ruleで実行するトークン後処理です。すでに生成されたinlineトークン列を調べ、リンクや参照リンクの近傍で既知の安全な崩れに一致した場合だけ、`*` / `**` に対応するトークンを再配置します。文字列へ戻して再解析する処理は行いません。
+インライン解析後に、リンクやインラインコードの周辺などで、既知のパターンに合う強調を補正します。`postprocess` を有効にすると、生成済みのトークン列を直接編集し、変更した最初のトークンから入れ子の深さを再計算します。
 
 #### Step 9-1: collapsed reference の照合を `markdown-it` 方式に合わせる
 
 ##### 9-1A: `[label][]` の照合
 
-`[label][]` のラベル照合は `markdown-it` の正規化に合わせています。`*` や `**` を勝手に消して照合を通すことはしません。つまり、見た目上似ていてもラベル文字列が一致しない場合はリンク化されません。
+参照リンクと参照画像は、インライン解析時に `markdown-it` が解決します。ラベルの照合では強調記号も文字列に含め、半角スペースと全角スペース、ノーブレークスペースを区別します。ラベルが一致しなかった場合や、文書全体でURLとタイトルの展開量が上限に達した場合も、後処理では元の解析結果を保ちます。
 
 Mismatch example:
 
@@ -260,9 +260,7 @@ Match example:
 
 ##### 9-1B: インラインリンク（`[text](url)`）の扱い
 
-- `[text](url)` は collapsed reference のような「ラベル照合」自体は行いません。
-- postprocess で行うのは、リンク内外にある `*` / `**` をトークン列のまま再配置する補正です。
-- そのため、`*` / `**` を消して照合を通すような挙動はありません。
+インラインリンクの表示文字とリンク先はそのまま保ちます。たとえば、`[**注意**] [詳細](u)` のリンクの表示文字は、文書の別の場所に参照定義があっても「詳細」です。
 
 例:
 
@@ -494,13 +492,15 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 - Default: `true`
 - `markdown-it-attrs` を使わない構成では `false` にしてください。
 
+`renderInline('本文\n{.note}')` では、クラスを付ける段落がないため、末尾の `{.note}` を文字列として残します。これにより、どちらの登録順でも `markdown-it-attrs` 5.0.1 が改行直後の属性を処理する際のエラーを防ぎます。`parseInline()` でも同様です。`**例**{.note}` のように強調の直後に書いた属性は、従来どおり強調に付きます。`mditAttrs: false` または `mode: 'compatible'` の場合は、属性プラグインの挙動をそのまま使います。
+
 ### `postprocess`
 
 - Type: `boolean`
 - Default: `true`
-- `false` にするとリンク/参照リンクの後処理補正を無効化します。
+- `false` にすると、解析後の強調トークンの補正を無効にします。インライン解析時の強調記号の判定には、引き続き選択したモードを使います。
 - `mode: 'compatible'` では `true` でも補正は実行しません。
-- 有効範囲は壊れたリンク/参照リンク近傍に限定され、`[w](u) *string*  [w](u)` のような正常入力は変更しません。
+- 参照リンクの解決は、どのモードでも `markdown-it` が行います。
 
 ### `coreRulesBeforePostprocess`
 
@@ -524,6 +524,6 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 - 同じ `MarkdownIt` instance に対する repeated `.use(...)` は、first-install-wins の no-op として扱います。別の plugin option set を使いたい場合は `MarkdownIt` instance を作り直してください。
 - runtime-effective な上書きキーは plugin オプションとマージされますが、rule 登録順など setup 時点で確定する挙動はレンダー時に切り替えできません。
 - `mode` と `postprocess` は初回 install か per-render override 経由で runtime-effective です。`mditAttrs`、`patchCorePush`、`coreRulesBeforePostprocess` は最初の `.use(...)` 後は setup-time effective のままです。
-- このプラグインは ESM（`type: module`）で、peer dependencyとして`markdown-it` 15.xを必要とします。
+- このプラグインはESMで、ピア依存として `markdown-it` の `^15.1.0` が必要です。
 - Token生成には公開APIの`MarkdownIt.Token` static classを使い、空白判定には実行中parserの`md.utils`を使います。core ruleの調査（`ruler.__rules__`）と`scanDelims` prototype patchには引き続き依存するため、parser内部の変更時は追随が必要になる場合があります。
 - `scanDelims` patch は同一プロセス内で `MarkdownIt` prototype ごとに 1 回だけ適用されます。

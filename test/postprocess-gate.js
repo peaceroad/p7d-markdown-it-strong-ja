@@ -11,12 +11,17 @@ const STEPS = [
   { label: 'emphasis helper', command: 'node test/post-processing-emphasis-helper.test.js' },
   { label: 'emphasis metrics', command: 'node test/post-processing-emphasis-metrics.test.js' },
   { label: 'link helper', command: 'node test/post-processing-link-helper.test.js' },
+  { label: 'markdown-it v15 contract', command: 'node test/markdown-it-v15-contract.test.js' },
   {
     label: 'postprocess-call analyzer',
     command: 'npm run analyze:postprocess-calls -- --count 2500 --seed 20260214'
   },
   {
-    label: 'fastpath analyzer',
+    label: 'fastpath and inline structure (japanese)',
+    command: 'npm run analyze:fastpath -- --count 8000 --seed 20260214 --mode japanese'
+  },
+  {
+    label: 'fastpath and inline structure (aggressive)',
     command: 'npm run analyze:fastpath -- --count 8000 --seed 20260214 --mode aggressive'
   }
 ]
@@ -40,15 +45,4 @@ for (let i = 0; i < STEPS.length; i++) {
 
 console.log('\nPOSTPROCESS GATE PASSED')
 console.log('Included:')
-console.log('- node test/post-processing.test.js')
-console.log('- node test/post-processing-noop.test.js')
-console.log('- node test/post-processing-progress.test.js')
-console.log('- node test/post-processing-fastpath.test.js')
-console.log('- node test/post-processing-fastpath-roster.test.js')
-console.log('- node test/post-processing-flow.test.js')
-console.log('- node test/post-processing-broken-ref-helper.test.js')
-console.log('- node test/post-processing-emphasis-helper.test.js')
-console.log('- node test/post-processing-emphasis-metrics.test.js')
-console.log('- node test/post-processing-link-helper.test.js')
-console.log('- npm run analyze:postprocess-calls -- --count 2500 --seed 20260214')
-console.log('- npm run analyze:fastpath -- --count 8000 --seed 20260214 --mode aggressive')
+for (const step of STEPS) console.log('- ' + step.command)

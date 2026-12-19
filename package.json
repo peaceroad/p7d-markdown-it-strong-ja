@@ -38,13 +38,13 @@
     "@peaceroad/markdown-it-hr-sandwiched-semantic-container": "^0.14.0",
     "@peaceroad/markdown-it-renderer-image": "^0.17.0",
     "@peaceroad/markdown-it-renderer-inline-text": "^0.9.0",
-    "markdown-it": "^15.0.0",
+    "markdown-it": "^15.1.1",
     "markdown-it-attrs": "^5.0.1",
     "markdown-it-sub": "^2.0.0",
     "markdown-it-sup": "^2.0.0",
     "p7d-markdown-it-p-captions": "^0.25.0"
   },
   "peerDependencies": {
-    "markdown-it": "^15.0.0"
+    "markdown-it": "^15.1.0"
   }
 }

@@ -5,30 +5,66 @@ import {
   isAsciiWordCode,
   codePointAtSafe,
   codePointBeforeSafe,
-  hasCjkBreaksRule,
   isCjkBreaksRuleName,
   getRuntimeOpt,
-  hasRuntimeOverride,
   moveRuleAfter
 } from './token-utils.js'
 
-const trimTrailingSpaceTab = (text) => {
-  if (!text) return text
-  let end = text.length
-  while (end > 0) {
-    const code = text.charCodeAt(end - 1)
-    if (code !== 0x20 && code !== 0x09) break
-    end--
+const lastMeaningfulIndex = (children) => {
+  for (let i = children.length - 1; i >= 0; i--) {
+    const child = children[i]
+    if (child && (child.type !== 'text' || child.content !== '')) return i
   }
-  return end === text.length ? text : text.slice(0, end)
+  return -1
+}
+
+// attrs 5.0.1 treats a final softbreak + text as a possible block attribute
+// line. In parseInline there is no closing block for that pattern to read.
+// Keep inline attributes and custom delimiters under the control of attrs.
+const registerInlineAttrsGuard = (md, baseOpt) => {
+  if (baseOpt.mditAttrs === false) return
+  const ruler = md.core.ruler
+  const attrsRule = () => ruler.__rules__?.find(rule => rule.name === 'curly_attributes')
+  // A later installation of attrs inserts its rule immediately before linkify.
+  const anchor = attrsRule() ? 'curly_attributes' : 'linkify'
+  ruler.before(anchor, 'strong_ja_guard_inline_attrs', (state) => {
+    if (!state.inlineMode || state.tokens.length !== 1) return
+    const inline = state.tokens[0]
+    if (inline.type !== 'inline' || !inline.children) return
+    const children = inline.children
+    const last = children.length - 1
+    if (last < 1 || children[last - 1]?.type !== 'softbreak') return
+    const tail = children[last]
+    // Even with custom delimiters, attrs requires a key and two delimiters.
+    if (tail?.type !== 'text' || tail.content.length < 3) return
+    if (!attrsRule()?.enabled || getRuntimeOpt(state, baseOpt).__strongJaIsCompatibleMode) return
+
+    // Break only the positional match. Preserve both original token objects.
+    const spacer = new Token('text', '', 0)
+    children.push(spacer)
+    state.__strongJaInlineAttrsSpacer = spacer
+  })
+  ruler.after(anchor, 'strong_ja_restore_inline_attrs', (state) => {
+    const spacer = state.__strongJaInlineAttrsSpacer
+    if (!spacer) return
+    // Another core rule may have replaced the children or merged text.
+    const children = state.tokens[0]?.children
+    if (!children || spacer.type !== 'text' || spacer.content !== '') return
+    if (children[children.length - 1] === spacer) {
+      children.pop()
+      return
+    }
+    const index = children.lastIndexOf(spacer)
+    if (index !== -1) children.splice(index, 1)
+  })
 }
 
 const getStateSource = (state) => {
   return state && typeof state.src === 'string' ? state.src : ''
 }
 
-const normalizeJapaneseAsciiNewlines = (text, firstNewlineIdx = -1) => {
-  let newlineIdx = firstNewlineIdx
+const normalizeJapaneseAsciiNewlines = (text) => {
+  let newlineIdx = text.indexOf('\n')
   if (newlineIdx === -1) return text
   let parts = null
   let segmentStart = 0
@@ -50,26 +86,33 @@ const normalizeJapaneseAsciiNewlines = (text, firstNewlineIdx = -1) => {
 }
 
 const registerTokenCompat = (md, baseOpt) => {
-  const isCompatibleMode = (state) => {
-    const override = state && state.env && state.env.__strongJaTokenOpt
-    const hasOverride = hasRuntimeOverride(override)
-    if (!hasOverride) return baseOpt.__strongJaIsCompatibleMode === true
-    const opt = getRuntimeOpt(state, baseOpt, true)
-    return opt.__strongJaIsCompatibleMode === true
+  const isCompatibleMode = (state) => getRuntimeOpt(state, baseOpt).__strongJaIsCompatibleMode
+
+  const ruler = md.core.ruler
+  const hasTextJoinRule = Array.isArray(ruler.__rules__) &&
+    ruler.__rules__.some(rule => rule && rule.name === 'text_join')
+  const anchorRule = hasTextJoinRule ? 'text_join' : 'inline'
+
+  const findCjkBreaksRule = (enabledOnly) => {
+    const rules = ruler.__rules__
+    if (!Array.isArray(rules)) return null
+    for (let i = rules.length - 1; i >= 0; i--) {
+      const rule = rules[i]
+      if (rule && (!enabledOnly || rule.enabled) && isCjkBreaksRuleName(rule.name)) return rule
+    }
+    return null
   }
 
-  let hasTextJoinRule = false
-  const coreRules = md.core && md.core.ruler && Array.isArray(md.core.ruler.__rules__)
-    ? md.core.ruler.__rules__
-    : null
-  if (coreRules) {
-    for (let i = 0; i < coreRules.length; i++) {
-      const rule = coreRules[i]
-      if (rule && rule.name === 'text_join') {
-        hasTextJoinRule = true
-        break
-      }
+  // The compiled chain changes on enable/disable as well as rule registration.
+  let lastChain
+  let cjkBreaksActive = false
+  const hasActiveCjkBreaks = () => {
+    const chain = ruler.getRules('')
+    if (chain !== lastChain) {
+      cjkBreaksActive = findCjkBreaksRule(true) !== null
+      lastChain = chain
     }
+    return cjkBreaksActive
   }
 
   if (!md.__strongJaTokenTrimTrailingRegistered) {
@@ -80,26 +123,21 @@ const registerTokenCompat = (md, baseOpt) => {
       for (let i = 0; i < state.tokens.length; i++) {
         const token = state.tokens[i]
         if (!token || token.type !== 'inline' || !token.children || token.children.length === 0) continue
-        let idx = token.children.length - 1
-        while (idx >= 0 && (!token.children[idx] || (token.children[idx].type === 'text' && token.children[idx].content === ''))) {
-          idx--
-        }
+        const idx = lastMeaningfulIndex(token.children)
         if (idx < 0) continue
         const tail = token.children[idx]
         if (!tail || tail.type !== 'text' || !tail.content) continue
-        const lastCode = tail.content.charCodeAt(tail.content.length - 1)
-        if (lastCode !== 0x20 && lastCode !== 0x09) continue
-        const trimmed = trimTrailingSpaceTab(tail.content)
-        if (trimmed !== tail.content) {
-          tail.content = trimmed
+        const text = tail.content
+        let end = text.length
+        while (end > 0) {
+          const code = text.charCodeAt(end - 1)
+          if (code !== 0x20 && code !== 0x09) break
+          end--
         }
+        if (end !== text.length) tail.content = text.slice(0, end)
       }
     }
-    if (hasTextJoinRule) {
-      md.core.ruler.after('text_join', 'strong_ja_trim_trailing_spaces', trimInlineTrailingSpaces)
-    } else {
-      md.core.ruler.after('inline', 'strong_ja_trim_trailing_spaces', trimInlineTrailingSpaces)
-    }
+    ruler.after(anchorRule, 'strong_ja_trim_trailing_spaces', trimInlineTrailingSpaces)
   }
 
   if (!md.__strongJaTokenSoftbreakSpacingRegistered) {
@@ -109,33 +147,29 @@ const registerTokenCompat = (md, baseOpt) => {
       if (!state) return
       const src = getStateSource(state)
       if (!src || src.indexOf('\n') === -1) return
-      if (baseOpt.hasCjkBreaks !== true && state.md) {
-        baseOpt.hasCjkBreaks = hasCjkBreaksRule(state.md)
-      }
-      if (baseOpt.hasCjkBreaks !== true) return
+      if (!hasActiveCjkBreaks()) return
       if (!state.tokens || state.tokens.length === 0) return
       for (let i = 0; i < state.tokens.length; i++) {
         const token = state.tokens[i]
         if (!token || token.type !== 'inline' || !token.children || token.children.length === 0) continue
         const children = token.children
         let hasEmphasis = false
-        let hasBreakCandidate = false
+        let firstBreak = -1
         for (let j = 0; j < children.length; j++) {
           const child = children[j]
           if (!child) continue
           if (child.type === 'strong_open' || child.type === 'strong_close' || child.type === 'em_open' || child.type === 'em_close') {
             hasEmphasis = true
           }
-          if (!hasBreakCandidate &&
+          if (firstBreak === -1 &&
               (child.type === 'softbreak' ||
                 (child.type === 'text' && child.content && child.content.indexOf('\n') !== -1))) {
-            hasBreakCandidate = true
+            firstBreak = j
           }
-          if (hasEmphasis && hasBreakCandidate) break
+          if (hasEmphasis && firstBreak !== -1) break
         }
-        if (!hasEmphasis) continue
-        if (!hasBreakCandidate) continue
-        for (let j = 0; j < children.length; j++) {
+        if (!hasEmphasis || firstBreak === -1) continue
+        for (let j = firstBreak; j < children.length; j++) {
           const child = children[j]
           if (!child) continue
           if (child.type === 'softbreak') {
@@ -157,20 +191,14 @@ const registerTokenCompat = (md, baseOpt) => {
             continue
           }
           if (child.type !== 'text' || !child.content) continue
-          const firstNewlineIdx = child.content.indexOf('\n')
-          if (firstNewlineIdx === -1) continue
-          const normalized = normalizeJapaneseAsciiNewlines(child.content, firstNewlineIdx)
+          const normalized = normalizeJapaneseAsciiNewlines(child.content)
           if (normalized !== child.content) {
             child.content = normalized
           }
         }
       }
     }
-    if (hasTextJoinRule) {
-      md.core.ruler.after('text_join', 'strong_ja_softbreak_spacing', normalizeSoftbreakSpacing)
-    } else {
-      md.core.ruler.after('inline', 'strong_ja_softbreak_spacing', normalizeSoftbreakSpacing)
-    }
+    ruler.after(anchorRule, 'strong_ja_softbreak_spacing', normalizeSoftbreakSpacing)
   }
 
   const restoreSoftbreaksAfterCjk = (state) => {
@@ -178,11 +206,7 @@ const registerTokenCompat = (md, baseOpt) => {
     if (!state) return
     const src = getStateSource(state)
     if (!src || src.indexOf('\n') === -1 || src.indexOf('{') === -1) return
-    if (!state.md) return
-    if (baseOpt.hasCjkBreaks !== true) {
-      baseOpt.hasCjkBreaks = hasCjkBreaksRule(state.md)
-    }
-    if (baseOpt.hasCjkBreaks !== true) return
+    if (!hasActiveCjkBreaks()) return
     if (!state.tokens || state.tokens.length === 0) return
     for (let i = 0; i < state.tokens.length; i++) {
       const token = state.tokens[i]
@@ -212,39 +236,29 @@ const registerTokenCompat = (md, baseOpt) => {
     }
   }
 
-  const registerRestoreSoftbreaks = () => {
-    if (baseOpt.mditAttrs !== false) return
-    if (md.__strongJaTokenRestoreRegistered) return
-    const anchorRule = hasTextJoinRule ? 'text_join' : 'inline'
-    const added = md.core.ruler.after(anchorRule, 'strong_ja_restore_softbreaks', restoreSoftbreaksAfterCjk)
+  if (baseOpt.mditAttrs === false && !md.__strongJaTokenRestoreRegistered) {
+    const added = ruler.after(anchorRule, 'strong_ja_restore_softbreaks', restoreSoftbreaksAfterCjk)
     if (added !== false) {
       md.__strongJaTokenRestoreRegistered = true
       if (baseOpt.patchCorePush !== false && !md.__strongJaTokenPatchCorePush) {
         md.__strongJaTokenPatchCorePush = true
-        const originalPush = md.core.ruler.push.bind(md.core.ruler)
-        md.core.ruler.push = (name, fn, options) => {
+        const originalPush = ruler.push.bind(ruler)
+        ruler.push = (name, fn, options) => {
           const res = originalPush(name, fn, options)
           if (isCjkBreaksRuleName(name)) {
-            baseOpt.hasCjkBreaks = true
-            md.__strongJaHasCjkBreaks = true
-            if (Array.isArray(md.core.ruler.__rules__)) {
-              md.__strongJaCjkBreaksRuleCount = md.core.ruler.__rules__.length
-            }
-            moveRuleAfter(md.core.ruler, 'strong_ja_restore_softbreaks', name)
+            moveRuleAfter(ruler, 'strong_ja_restore_softbreaks', name)
           }
           return res
         }
       }
-      if (baseOpt.hasCjkBreaks) {
-        moveRuleAfter(md.core.ruler, 'strong_ja_restore_softbreaks', 'cjk_breaks')
-      }
+      const cjkRule = findCjkBreaksRule(false)
+      if (cjkRule) moveRuleAfter(ruler, 'strong_ja_restore_softbreaks', cjkRule.name)
     }
   }
-  registerRestoreSoftbreaks()
 
   if (baseOpt.mditAttrs !== false && !md.__strongJaTokenPreAttrsRegistered) {
     md.__strongJaTokenPreAttrsRegistered = true
-    md.core.ruler.before('linkify', 'strong_ja_token_pre_attrs', (state) => {
+    ruler.before('linkify', 'strong_ja_token_pre_attrs', (state) => {
       if (isCompatibleMode(state)) return
       if (!state || !state.tokens) return
       const src = getStateSource(state)
@@ -253,31 +267,19 @@ const registerTokenCompat = (md, baseOpt) => {
         const token = state.tokens[i]
         if (!token || token.type !== 'inline' || !token.children || token.children.length === 0) continue
         const children = token.children
-        let lastMeaningful = children.length - 1
-        while (lastMeaningful >= 0) {
-          const child = children[lastMeaningful]
-          if (!child) {
-            lastMeaningful--
-            continue
-          }
-          if (child.type === 'text' && child.content === '') {
-            lastMeaningful--
-            continue
-          }
-          break
-        }
+        const lastMeaningful = lastMeaningfulIndex(children)
         if (lastMeaningful < 0) continue
+        // The inline-only guard handles this shape without a lasting placeholder.
+        if (state.inlineMode && state.tokens.length === 1 && children[lastMeaningful - 1]?.type === 'softbreak') continue
         const child = children[lastMeaningful]
         if (child.type !== 'text' || !child.content) continue
         const content = child.content
         if (content.charCodeAt(0) !== 0x7B || content.charCodeAt(content.length - 1) !== 0x7D) continue
         if (REG_ATTRS.test(content)) continue
-        const placeholder = new Token('text', '', 0)
-        placeholder.content = ''
-        children.splice(lastMeaningful + 1, 0, placeholder)
+        children.splice(lastMeaningful + 1, 0, new Token('text', '', 0))
       }
     })
   }
 }
 
-export { registerTokenCompat }
+export { registerTokenCompat, registerInlineAttrsGuard }

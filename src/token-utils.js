@@ -10,12 +10,6 @@ const MODE_FLAG_JAPANESE_PLUS = 1 << 3
 const MODE_FLAG_JAPANESE_ANY = MODE_FLAG_JAPANESE_BASE | MODE_FLAG_JAPANESE_PLUS
 const HAS_OWN = Object.prototype.hasOwnProperty
 const REG_CJK_BREAKS_RULE_NAME = /(^|[_-])cjk_breaks([_-]|$)/
-const VALID_CANONICAL_MODES = new Set([
-  'compatible',
-  'aggressive',
-  'japanese-boundary',
-  'japanese-boundary-guard'
-])
 const REG_JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]/u
 const REG_ATTRS = /{[^{}\n!@#%^&*()]+?}$/
 const CHAR_REPLACEMENT = 0xFFFD
@@ -112,132 +106,91 @@ const cloneMap = (map) => {
   return [map[0], map[1]]
 }
 
-const hasCjkBreaksRule = (md) => {
-  if (!md || !md.core || !md.core.ruler || !Array.isArray(md.core.ruler.__rules__)) return false
-  if (md.__strongJaHasCjkBreaks === true) return true
-  const rules = md.core.ruler.__rules__
-  if (md.__strongJaHasCjkBreaks === false &&
-      md.__strongJaCjkBreaksRuleCount === rules.length) {
-    return false
-  }
-  for (let idx = 0; idx < rules.length; idx++) {
-    const rule = rules[idx]
-    if (rule && typeof rule.name === 'string' && isCjkBreaksRuleName(rule.name)) {
-      md.__strongJaHasCjkBreaks = true
-      md.__strongJaCjkBreaksRuleCount = rules.length
-      return true
-    }
-  }
-  md.__strongJaHasCjkBreaks = false
-  md.__strongJaCjkBreaksRuleCount = rules.length
-  return false
-}
-
 const isCjkBreaksRuleName = (name) => {
   return typeof name === 'string' && REG_CJK_BREAKS_RULE_NAME.test(name)
 }
 
-const resolveMode = (opt) => {
-  const raw = opt && typeof opt.mode === 'string' ? opt.mode : 'japanese'
-  const normalized = raw.toLowerCase()
-  // `japanese` resolves to the guard mode.
-  if (normalized === 'japanese') return 'japanese-boundary-guard'
-  if (VALID_CANONICAL_MODES.has(normalized)) return normalized
-  throw new Error(
-    `mditStrongJa: unknown mode "${raw}". Valid modes: japanese, japanese-boundary, japanese-boundary-guard, aggressive, compatible`
-  )
-}
-
-const getModeFlags = (mode) => {
-  switch (mode) {
-    case 'compatible':
-      return MODE_FLAG_COMPATIBLE
-    case 'aggressive':
-      return MODE_FLAG_AGGRESSIVE
-    case 'japanese-boundary':
-      return MODE_FLAG_JAPANESE_BASE
-    case 'japanese-boundary-guard':
-      return MODE_FLAG_JAPANESE_PLUS
+const getModeFlags = (value) => {
+  const mode = typeof value === 'string' ? value : 'japanese'
+  switch (mode.toLowerCase()) {
+    case 'compatible': return MODE_FLAG_COMPATIBLE
+    case 'aggressive': return MODE_FLAG_AGGRESSIVE
+    case 'japanese-boundary': return MODE_FLAG_JAPANESE_BASE
+    case 'japanese':
+    case 'japanese-boundary-guard': return MODE_FLAG_JAPANESE_PLUS
     default:
-      return 0
+      throw new Error(
+        `mditStrongJa: unknown mode "${mode}". Valid modes: japanese, japanese-boundary, japanese-boundary-guard, aggressive, compatible`
+      )
   }
 }
 
-const deriveModeInfo = (opt) => {
-  if (!opt || typeof opt !== 'object') return opt
-  const mode = resolveMode(opt)
-  opt.__strongJaModeFlags = getModeFlags(mode)
+const deriveOptionInfo = (opt, flags = getModeFlags(opt.mode)) => {
+  opt.__strongJaModeFlags = flags
+  opt.__strongJaIsCompatibleMode = flags === MODE_FLAG_COMPATIBLE
+  opt.__strongJaPostprocessActive = opt.postprocess !== false && !opt.__strongJaIsCompatibleMode
+  opt.__strongJaIsJapaneseMode = (flags & MODE_FLAG_JAPANESE_ANY) !== 0
+  opt.__strongJaStrictAsciiCodeGuard = flags === MODE_FLAG_JAPANESE_PLUS
+  opt.__strongJaStrictAsciiStrongGuard = flags !== MODE_FLAG_AGGRESSIVE
   return opt
 }
 
-const deriveOptionInfo = (opt) => {
-  if (!opt || typeof opt !== 'object') return opt
-  deriveModeInfo(opt)
-  const rawPostprocess = opt.postprocess
-  const rawCoreRules = opt.coreRulesBeforePostprocess
-  // A per-render mode override starts from a shallow copy of the setup plan,
-  // so mode-dependent fields must be refreshed instead of trusted from it.
-  opt.__strongJaIsCompatibleMode = (opt.__strongJaModeFlags & MODE_FLAG_COMPATIBLE) !== 0
-  opt.__strongJaPostprocessActive = rawPostprocess !== false && !opt.__strongJaIsCompatibleMode
-  opt.__strongJaIsJapaneseMode = (opt.__strongJaModeFlags & MODE_FLAG_JAPANESE_ANY) !== 0
-  opt.__strongJaStrictAsciiCodeGuard = (opt.__strongJaModeFlags & MODE_FLAG_JAPANESE_PLUS) !== 0
-  opt.__strongJaStrictAsciiStrongGuard = (opt.__strongJaModeFlags & MODE_FLAG_AGGRESSIVE) === 0
-  if (opt.__strongJaPlanCoreRulesRaw !== rawCoreRules ||
-      !Array.isArray(opt.__strongJaNormalizedCoreRulesBeforePostprocess)) {
-    opt.__strongJaPlanCoreRulesRaw = rawCoreRules
-    opt.__strongJaNormalizedCoreRulesBeforePostprocess = normalizeCoreRulesBeforePostprocess(rawCoreRules)
-  }
-  return opt
-}
-
-const hasRuntimeOverride = (override) => {
-  if (!override || typeof override !== 'object') return false
-  return (HAS_OWN.call(override, 'mode') && override.mode !== undefined) ||
-    (HAS_OWN.call(override, 'postprocess') && override.postprocess !== undefined)
-}
-
-const getRuntimeOpt = (state, baseOpt, knownHasOverride = null) => {
-  const override = state && state.env ? state.env.__strongJaTokenOpt : null
-  const hasOverride = typeof knownHasOverride === 'boolean'
-    ? knownHasOverride
-    : hasRuntimeOverride(override)
-  if (state &&
-      state.__strongJaTokenRuntimeOpt &&
-      state.__strongJaTokenRuntimeBase === baseOpt &&
-      state.__strongJaTokenRuntimeOverride === override &&
-      state.__strongJaTokenRuntimeHasOverride === hasOverride) {
+const getRuntimeOpt = (state, baseOpt) => {
+  const override = state.env && state.env.__strongJaTokenOpt
+  if (!override || typeof override !== 'object') return baseOpt
+  if (state.__strongJaTokenRuntimeOverride === override &&
+      state.__strongJaTokenRuntimeBase === baseOpt) {
     return state.__strongJaTokenRuntimeOpt
   }
-  let resolved = deriveOptionInfo(baseOpt)
-  if (hasOverride) {
-    const merged = baseOpt && typeof baseOpt === 'object' ? { ...baseOpt } : {}
-    if (HAS_OWN.call(override, 'mode') && override.mode !== undefined) merged.mode = override.mode
-    if (HAS_OWN.call(override, 'postprocess') && override.postprocess !== undefined) merged.postprocess = override.postprocess
-    resolved = deriveOptionInfo(merged)
-  }
-  if (!state) return resolved
+
+  // Only these two options can change after the core rules are installed.
+  const mode = HAS_OWN.call(override, 'mode') ? override.mode : undefined
+  const postprocess = HAS_OWN.call(override, 'postprocess') ? override.postprocess : undefined
+  if (mode === undefined && postprocess === undefined) return baseOpt
+  const nextMode = mode === undefined ? baseOpt.mode : mode
+  const nextPostprocess = postprocess === undefined ? baseOpt.postprocess : postprocess
+  const flags = nextMode === baseOpt.mode ? baseOpt.__strongJaModeFlags : getModeFlags(nextMode)
+  const resolved = flags === baseOpt.__strongJaModeFlags && nextPostprocess === baseOpt.postprocess
+    ? baseOpt
+    : deriveOptionInfo({ mode: nextMode, postprocess: nextPostprocess }, flags)
   state.__strongJaTokenRuntimeOpt = resolved
   state.__strongJaTokenRuntimeBase = baseOpt
   state.__strongJaTokenRuntimeOverride = override
-  state.__strongJaTokenRuntimeHasOverride = hasOverride
   return resolved
 }
 
-const getReferenceCount = (state) => {
-  if (!state) return 0
-  let referenceCount = state.__strongJaReferenceCount
-  if (referenceCount !== undefined) return referenceCount
+const hasReferences = (state) => {
+  if (state.__strongJaHasReferences !== undefined) return state.__strongJaHasReferences
   const references = state.env && state.env.references
-  if (!references) {
-    state.__strongJaReferenceCount = 0
-    return 0
+  let found = false
+  if (references) {
+    for (const key in references) {
+      if (HAS_OWN.call(references, key)) {
+        found = true
+        break
+      }
+    }
   }
-  referenceCount = 0
-  for (const key in references) {
-    if (HAS_OWN.call(references, key)) referenceCount++
+  state.__strongJaHasReferences = found
+  return found
+}
+
+const isEscapedMarkerAt = (content, index) => {
+  let slashCount = 0
+  for (let i = index - 1; i >= 0 && content.charCodeAt(i) === 0x5C; i--) {
+    slashCount++
   }
-  state.__strongJaReferenceCount = referenceCount
-  return referenceCount
+  return (slashCount % 2) === 1
+}
+
+const bumpPostprocessMetric = (metrics, bucket, key, delta = 1) => {
+  if (!metrics || !bucket || !key || delta <= 0) return
+  let table = metrics[bucket]
+  if (!table || typeof table !== 'object') {
+    table = Object.create(null)
+    metrics[bucket] = table
+  }
+  table[key] = (table[key] || 0) + delta
 }
 
 function normalizeCoreRulesBeforePostprocess(value) {
@@ -256,9 +209,8 @@ function normalizeCoreRulesBeforePostprocess(value) {
   return normalized
 }
 
-function ensureCoreRuleOrder(md, ruleNames, targetRuleName) {
-  if (!md || !md.core || !md.core.ruler) return
-  if (!ruleNames || ruleNames.length === 0) return
+function ensureCoreRuleOrder(md, value, targetRuleName) {
+  const ruleNames = normalizeCoreRulesBeforePostprocess(value)
   for (let idx = 0; idx < ruleNames.length; idx++) {
     moveRuleBefore(md.core.ruler, ruleNames[idx], targetRuleName)
   }
@@ -302,10 +254,7 @@ function moveRuleAfter(ruler, ruleName, afterName) {
 
 export {
   CHAR_ASTERISK,
-  CHAR_SPACE,
-  CHAR_TAB,
   CHAR_NEWLINE,
-  CHAR_IDEOGRAPHIC_SPACE,
   REG_ATTRS,
   codePointAtSafe,
   codePointBeforeSafe,
@@ -315,22 +264,15 @@ export {
   isAsciiWordCode,
   isSoftSpaceCode,
   cloneMap,
-  hasCjkBreaksRule,
   isCjkBreaksRuleName,
-  resolveMode,
-  getModeFlags,
-  deriveModeInfo,
+  isEscapedMarkerAt,
+  bumpPostprocessMetric,
   deriveOptionInfo,
-  hasRuntimeOverride,
   MODE_FLAG_COMPATIBLE,
   MODE_FLAG_AGGRESSIVE,
-  MODE_FLAG_JAPANESE_BASE,
   MODE_FLAG_JAPANESE_PLUS,
-  MODE_FLAG_JAPANESE_ANY,
   getRuntimeOpt,
-  getReferenceCount,
-  normalizeCoreRulesBeforePostprocess,
+  hasReferences,
   ensureCoreRuleOrder,
-  moveRuleBefore,
   moveRuleAfter
 }

@@ -1,8 +1,8 @@
-import { buildLinkCloseMap } from '../token-link-utils.js'
+import { ensureLinkCloseMap, ensureWrapperPrefixStats, invalidateDerivedCaches } from './inline-facts.js'
+import { bumpPostprocessMetric } from '../token-utils.js'
 import {
   isAsteriskEmphasisToken,
   buildBrokenRefWrapperRangeSignals,
-  buildAsteriskWrapperPrefixStats,
   shouldAttemptBrokenRefRewrite
 } from './guards.js'
 import {
@@ -61,107 +61,40 @@ const updateBracketDepth = (text, depth) => {
   return depth
 }
 
-const createBrokenRefWrapperBalance = () => {
-  return {
-    strong: 0,
-    em: 0,
-    total: 0
-  }
-}
-
 const updateBrokenRefWrapperBalance = (token, balance) => {
-  if (!token || !token.type) return
-  if ((token.type === 'strong_open' || token.type === 'strong_close' || token.type === 'em_open' || token.type === 'em_close') &&
-      !isAsteriskEmphasisToken(token)) {
-    return
-  }
-  if (token.type === 'strong_open') {
-    balance.strong++
-    balance.total++
-    return
-  }
-  if (token.type === 'em_open') {
-    balance.em++
-    balance.total++
-    return
-  }
-  if (token.type === 'strong_close') {
-    if (balance.strong > 0) {
-      balance.strong--
-      balance.total--
-    }
-    return
-  }
-  if (token.type === 'em_close' && balance.em > 0) {
-    balance.em--
-    balance.total--
-  }
+  if (!isAsteriskEmphasisToken(token)) return
+  if (token.type === 'strong_open') balance.strong++
+  else if (token.type === 'em_open') balance.em++
+  else if (token.type === 'strong_close' && balance.strong > 0) balance.strong--
+  else if (token.type === 'em_close' && balance.em > 0) balance.em--
 }
 
 const expandSegmentEndForWrapperBalance = (tokens, startIdx, endIdx) => {
   if (!tokens || startIdx < 0 || endIdx < startIdx) return endIdx
-  const balance = createBrokenRefWrapperBalance()
-  let expandedEnd = endIdx
-
-  for (let i = startIdx; i <= expandedEnd; i++) {
+  const balance = { strong: 0, em: 0 }
+  for (let i = startIdx; i < tokens.length; i++) {
     updateBrokenRefWrapperBalance(tokens[i], balance)
+    if (i >= endIdx && balance.strong === 0 && balance.em === 0) return i
   }
-
-  while (balance.total > 0 && expandedEnd + 1 < tokens.length) {
-    expandedEnd++
-    updateBrokenRefWrapperBalance(tokens[expandedEnd], balance)
-  }
-
-  return balance.total > 0 ? -1 : expandedEnd
-}
-
-const bumpBrokenRefMetric = (metrics, bucket, key, delta = 1) => {
-  if (!metrics || !bucket || !key || delta <= 0) return
-  let table = metrics[bucket]
-  if (!table || typeof table !== 'object') {
-    table = Object.create(null)
-    metrics[bucket] = table
-  }
-  table[key] = (table[key] || 0) + delta
+  return -1
 }
 
 const ensureBrokenRefLinkCloseMap = (tokens, facts = null, hooks = null, fallbackCache = null) => {
   if (hooks && typeof hooks.ensureLinkCloseMap === 'function') {
     return hooks.ensureLinkCloseMap(facts, tokens)
   }
-  if (fallbackCache && fallbackCache.linkCloseMap !== undefined) {
-    return fallbackCache.linkCloseMap
-  }
-  const linkCloseMap = (!tokens || tokens.length === 0)
-    ? new Map()
-    : buildLinkCloseMap(tokens, 0, tokens.length - 1)
-  if (fallbackCache) {
-    fallbackCache.linkCloseMap = linkCloseMap
-  }
-  return linkCloseMap
+  return ensureLinkCloseMap(fallbackCache, tokens)
 }
 
 const ensureBrokenRefWrapperPrefixStats = (tokens, facts = null, hooks = null, fallbackCache = null) => {
   if (hooks && typeof hooks.ensureWrapperPrefixStats === 'function') {
     return hooks.ensureWrapperPrefixStats(facts, tokens)
   }
-  if (fallbackCache && fallbackCache.wrapperPrefixStats !== undefined) {
-    return fallbackCache.wrapperPrefixStats
-  }
-  const wrapperPrefixStats = (!tokens || tokens.length === 0)
-    ? null
-    : buildAsteriskWrapperPrefixStats(tokens)
-  if (fallbackCache) {
-    fallbackCache.wrapperPrefixStats = wrapperPrefixStats
-  }
-  return wrapperPrefixStats
+  return ensureWrapperPrefixStats(fallbackCache, tokens)
 }
 
 const invalidateBrokenRefDerivedCaches = (facts = null, hooks = null, fallbackCache = null) => {
-  if (fallbackCache) {
-    fallbackCache.linkCloseMap = undefined
-    fallbackCache.wrapperPrefixStats = undefined
-  }
+  invalidateDerivedCaches(fallbackCache)
   if (hooks && typeof hooks.invalidateDerivedCaches === 'function') {
     hooks.invalidateDerivedCaches(facts)
   }
@@ -186,9 +119,9 @@ const needsBrokenRefWrapperPrefixStats = (startIdx, wrapperSignals) => {
 }
 
 const resolveBrokenRefSegmentEnd = (children, brokenRefCandidate, closeIdx, metrics = null) => {
-  let segmentEnd = expandSegmentEndForWrapperBalance(children, brokenRefCandidate.start, closeIdx)
+  const segmentEnd = expandSegmentEndForWrapperBalance(children, brokenRefCandidate.start, closeIdx)
   if (segmentEnd !== -1) return segmentEnd
-  bumpBrokenRefMetric(metrics, 'brokenRefFlow', 'wrapper-expand-fallback')
+  bumpPostprocessMetric(metrics, 'brokenRefFlow', 'wrapper-expand-fallback')
   return closeIdx
 }
 
@@ -211,7 +144,7 @@ const resolveBrokenRefCandidateGuardFlow = (
     return BROKEN_REF_FLOW_SKIP_NO_TEXT_MARKER
   }
   if (!hasBrokenRefActiveFastPathTokenSignal(wrapperSignals)) {
-    bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'no-active-signature')
+    bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'no-active-signature')
     return BROKEN_REF_FLOW_SKIP_NO_ACTIVE_SIGNATURE
   }
   const needsWrapperPrefixStats = needsBrokenRefWrapperPrefixStats(
@@ -231,7 +164,7 @@ const resolveBrokenRefCandidateGuardFlow = (
   )) {
     return BROKEN_REF_FLOW_SKIP_GUARD
   }
-  bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'guard-passed')
+  bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'guard-passed')
   return null
 }
 
@@ -248,18 +181,18 @@ const resolveBrokenRefFastPathFlow = (
     segmentEnd,
     linkCloseMap,
     metrics,
-    bumpBrokenRefMetric
+    bumpPostprocessMetric
   )
-  bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'fastpath-dispatch')
+  bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'fastpath-dispatch')
   if (fastPathResult === BROKEN_REF_FAST_PATH_RESULT_NO_ACTIVE_SIGNATURE) {
-    bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'no-active-signature')
+    bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'no-active-signature')
     return BROKEN_REF_FLOW_SKIP_NO_ACTIVE_SIGNATURE
   }
   if (fastPathResult === BROKEN_REF_FAST_PATH_RESULT_NO_MATCH) {
-    bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'no-fastpath-match')
+    bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'no-fastpath-match')
     return BROKEN_REF_FLOW_SKIP_NO_FASTPATH_MATCH
   }
-  bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'repaired')
+  bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'repaired')
   return BROKEN_REF_FLOW_REPAIRED
 }
 
@@ -309,14 +242,6 @@ const startBrokenRefCandidateState = (candidateState, tokenIdx, scan) => {
   candidateState.depth = scan.depth
   candidateState.startTextOffset = scan.tailOpen > 0 ? scan.tailOpen : 0
   return candidateState
-}
-
-const createBrokenRefSignalSeed = (facts = null) => {
-  return {
-    hasBracketText: !!(facts && facts.hasBracketText),
-    hasEmphasis: !!(facts && facts.hasEmphasis),
-    hasLinkClose: !!(facts && facts.hasLinkClose)
-  }
 }
 
 const createBrokenRefPassSignals = (seedSignals = null) => {
@@ -405,8 +330,8 @@ const tryRepairBrokenRefCandidateAtLinkOpen = (
   const linkCloseMap = ensureBrokenRefLinkCloseMap(children, facts, hooks, fallbackCache)
   const closeIdx = linkCloseMap.get(childIdx) ?? -1
   if (closeIdx === -1) return null
-  bumpBrokenRefMetric(metrics, 'brokenRefFlow', 'candidate')
-  bumpBrokenRefMetric(metrics, 'brokenRefCandidateFlow', 'candidate')
+  bumpPostprocessMetric(metrics, 'brokenRefFlow', 'candidate')
+  bumpPostprocessMetric(metrics, 'brokenRefCandidateFlow', 'candidate')
   const flowResult = runBrokenRefCandidateRewrite(
     children,
     brokenRefCandidate,
@@ -418,18 +343,18 @@ const tryRepairBrokenRefCandidateAtLinkOpen = (
     fallbackCache
   )
   if (flowResult !== BROKEN_REF_FLOW_REPAIRED) {
-    bumpBrokenRefMetric(metrics, 'brokenRefFlow', flowResult)
+    bumpPostprocessMetric(metrics, 'brokenRefFlow', flowResult)
     resetBrokenRefCandidateState(brokenRefCandidate)
     return null
   }
-  bumpBrokenRefMetric(metrics, 'brokenRefFlow', BROKEN_REF_FLOW_REPAIRED)
+  bumpPostprocessMetric(metrics, 'brokenRefFlow', BROKEN_REF_FLOW_REPAIRED)
   return buildBrokenRefRepairPassResult(true, passSignals)
 }
 
 const runBrokenRefRepairPass = (children, scanState, metrics = null, facts = null, hooks = null) => {
   resetBrokenRefScanState(scanState)
-  const brokenRefCandidate = resetBrokenRefCandidateState({ start: -1, depth: 0, startTextOffset: 0 })
-  const passSignals = createBrokenRefPassSignals(createBrokenRefSignalSeed(facts))
+  const brokenRefCandidate = resetBrokenRefCandidateState({})
+  const passSignals = createBrokenRefPassSignals(facts)
   const fallbackCache = {
     linkCloseMap: undefined,
     wrapperPrefixStats: undefined
@@ -482,7 +407,7 @@ const hasBrokenRefActiveFastPathTokenSignal = (wrapperSignals) => {
 
 const countGuardedBrokenRefRepairPasses = (children, scanState, facts = null, hooks = null) => {
   resetBrokenRefScanState(scanState)
-  const brokenRefCandidate = resetBrokenRefCandidateState({ start: -1, depth: 0, startTextOffset: 0 })
+  const brokenRefCandidate = resetBrokenRefCandidateState({})
   const fallbackCache = {
     linkCloseMap: undefined,
     wrapperPrefixStats: undefined
@@ -503,33 +428,12 @@ const countGuardedBrokenRefRepairPasses = (children, scanState, facts = null, ho
     const closeIdx = linkCloseMap.get(j) ?? -1
     if (closeIdx === -1) continue
     const segmentEnd = resolveBrokenRefSegmentEnd(children, brokenRefCandidate, closeIdx)
-    const wrapperSignals = buildBrokenRefWrapperRangeSignals(
-      children,
-      brokenRefCandidate.start,
-      segmentEnd,
-      brokenRefCandidate.startTextOffset
+    // Count exactly the cases that pass the repair guard, without
+    // dispatching a rewrite or incrementing the live metrics.
+    const skipReason = resolveBrokenRefCandidateGuardFlow(
+      children, brokenRefCandidate, segmentEnd, null, facts, hooks, fallbackCache
     )
-    if (!wrapperSignals.hasTextMarker || !hasBrokenRefActiveFastPathTokenSignal(wrapperSignals)) {
-      resetBrokenRefCandidateState(brokenRefCandidate)
-      continue
-    }
-    const needsWrapperPrefixStats = needsBrokenRefWrapperPrefixStats(
-      brokenRefCandidate.start,
-      wrapperSignals
-    )
-    const wrapperPrefixStats = needsWrapperPrefixStats
-      ? ensureBrokenRefWrapperPrefixStats(children, facts, hooks, fallbackCache)
-      : null
-    if (shouldAttemptBrokenRefRewrite(
-      children,
-      brokenRefCandidate.start,
-      segmentEnd,
-      brokenRefCandidate.startTextOffset,
-      wrapperPrefixStats,
-      wrapperSignals
-    )) {
-      repairPassCount++
-    }
+    if (!skipReason) repairPassCount++
     resetBrokenRefCandidateState(brokenRefCandidate)
   }
   return repairPassCount
@@ -545,42 +449,38 @@ const buildBrokenRefRepairsResult = (changed, passSignals) => {
 }
 
 const runBrokenRefRepairs = (children, scanState, metrics = null, facts = null, hooks = null) => {
-  const seedSignals = createBrokenRefPassSignals(createBrokenRefSignalSeed(facts))
   if (!hasPotentialBrokenRefRepairPass(children, scanState)) {
-    return buildBrokenRefRepairsResult(false, seedSignals)
+    return buildBrokenRefRepairsResult(false, createBrokenRefPassSignals(facts))
   }
 
   let changed = false
-  bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'budgeted')
-  bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'executed')
+  bumpPostprocessMetric(metrics, 'brokenRefPasses', 'budgeted')
+  bumpPostprocessMetric(metrics, 'brokenRefPasses', 'executed')
 
   let pass = runBrokenRefRepairPass(children, scanState, metrics, facts, hooks)
   if (!pass.didRepair) {
-    bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'stopped-no-repair')
+    bumpPostprocessMetric(metrics, 'brokenRefPasses', 'stopped-no-repair')
     return buildBrokenRefRepairsResult(changed, pass)
   }
 
   changed = true
-  bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'repaired')
+  bumpPostprocessMetric(metrics, 'brokenRefPasses', 'repaired')
 
   const remainingBudget = countGuardedBrokenRefRepairPasses(children, scanState, facts, hooks)
   if (remainingBudget > 0) {
-    bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'budgeted', remainingBudget)
+    bumpPostprocessMetric(metrics, 'brokenRefPasses', 'budgeted', remainingBudget)
   }
 
-  let repairPassCount = 0
-  while (repairPassCount < remainingBudget) {
-    bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'executed')
+  for (let i = 0; i < remainingBudget; i++) {
+    bumpPostprocessMetric(metrics, 'brokenRefPasses', 'executed')
     pass = runBrokenRefRepairPass(children, scanState, metrics, facts, hooks)
     if (!pass.didRepair) {
-      bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'stopped-no-repair')
+      bumpPostprocessMetric(metrics, 'brokenRefPasses', 'stopped-no-repair')
       return buildBrokenRefRepairsResult(changed, pass)
     }
-    changed = true
-    repairPassCount++
-    bumpBrokenRefMetric(metrics, 'brokenRefPasses', 'repaired')
+    bumpPostprocessMetric(metrics, 'brokenRefPasses', 'repaired')
   }
-  const finalSignals = collectBrokenRefPassSignals(children, createBrokenRefSignalSeed(facts))
+  const finalSignals = collectBrokenRefPassSignals(children, facts)
   return buildBrokenRefRepairsResult(changed, finalSignals)
 }
 

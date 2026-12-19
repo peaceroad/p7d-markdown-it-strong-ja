@@ -495,6 +495,7 @@ const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) 
     hasLinkClose,
     hasCodeInline,
     hasJapaneseContext,
+    hasTextStrongMarker,
     repairMask,
     hasAsteriskWrapperImbalance
   }

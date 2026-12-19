@@ -1,39 +1,6 @@
 import MarkdownIt from 'markdown-it'
 import mditStrongJa from '../../index.js'
-
-const makeRng = (seed) => {
-  let s = seed >>> 0
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0
-    return s / 0x100000000
-  }
-}
-
-const parts = [
-  'a', 'b', 'x', 'y', 'z',
-  '参照', '崩れ', 'と', '。',
-  '(', ')', '[', ']', '_',
-  '*', '**', '***', '****',
-  '`c*d`', '[x](u)', '[a](v)', '[line  \nbreak](u)',
-  '[ref]', '[ref-star]', 'label',
-  '[a**a**[x](v)](u)',
-  'aa**aa***Text***と*More*bb**bb'
-]
-
-const pick = (rng, arr) => arr[(rng() * arr.length) | 0]
-
-const genCase = (rng) => {
-  let src = ''
-  const n = 20 + ((rng() * 30) | 0)
-  for (let i = 0; i < n; i++) {
-    src += pick(rng, parts)
-    if (rng() < 0.14) src += ' '
-  }
-  if (src.indexOf('[') === -1) src += ' ['
-  if (src.indexOf(']') === -1) src += '] '
-  src += ' **崩れ[参照*ラベル][ref と [x](v) の組み合わせ**\n\n[ref]: u\n'
-  return src
-}
+import { makeRng, genCase } from './postprocess-corpus.mjs'
 
 const captureInlineParseCalls = (md, markdown) => {
   const original = md.inline.parse
@@ -42,9 +9,11 @@ const captureInlineParseCalls = (md, markdown) => {
     calls.push(src)
     return original.call(this, src, parserMd, env, outTokens)
   }
-  const html = md.render(markdown)
-  md.inline.parse = original
-  return { calls, html }
+  try {
+    return { calls, html: md.render(markdown) }
+  } finally {
+    md.inline.parse = original
+  }
 }
 
 const toMultiset = (values) => {
@@ -150,6 +119,7 @@ const run = ({
     const [raw, cnt] = topRaws[i]
     console.log(`  - (${cnt}) ${shorten(raw)}`)
   }
+  if (extraCalls > 0) process.exitCode = 1
 }
 
 const parseArgs = () => {

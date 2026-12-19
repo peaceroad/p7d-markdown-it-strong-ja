@@ -2,49 +2,10 @@ import assert from 'assert'
 import { pathToFileURL } from 'url'
 import MarkdownIt from 'markdown-it'
 import mditStrongJa from '../index.js'
-import { convertCollapsedReferenceLinks, mergeBrokenMarksAroundLinks } from '../src/token-link-utils.js'
+import { buildLinkCloseMap } from '../src/token-link-utils.js'
 
-const Token = MarkdownIt.Token
-const isWhiteSpace = new MarkdownIt().utils.isWhiteSpace
-
-const getFirstInlineChildren = (markdown) => {
-  const md = new MarkdownIt().use(mditStrongJa, { mode: 'aggressive', postprocess: false })
-  const tokens = md.parse(markdown, {})
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]
-    if (token && token.type === 'inline' && token.children) {
-      return token.children
-    }
-  }
-  throw new Error('inline token not found')
-}
-
-const createCollapsedRefState = (references) => {
-  return {
-    env: { references },
-    md: new MarkdownIt()
-  }
-}
-
-const setAllTokenMaps = (children, map) => {
-  for (let i = 0; i < children.length; i++) {
-    children[i].map = [map[0], map[1]]
-  }
-}
-
-const createTextToken = (content, map = null) => {
-  const token = new Token('text', '', 0)
-  token.content = content
-  if (map) token.map = [map[0], map[1]]
-  return token
-}
-
-const createWrapperToken = (type, markup, nesting, map = null) => {
-  const token = new Token(type, type.startsWith('strong') ? 'strong' : 'em', nesting)
-  token.markup = markup
-  if (map) token.map = [map[0], map[1]]
-  return token
-}
+const repairModes = ['japanese', 'japanese-boundary', 'aggressive']
+const postprocessRule = 'strong_ja_token_postprocess'
 
 export const runLinkHelperTests = () => {
   let allPass = true
@@ -58,180 +19,100 @@ export const runLinkHelperTests = () => {
     }
   }
 
-  runCase('collapsed-ref helper preserves injected line maps on whole-range rewrite', () => {
-    const children = getFirstInlineChildren('[**寿司**][]')
-    setAllTokenMaps(children, [4, 5])
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '**寿司**': { href: 'https://example.com', title: 'T' }
-    }))
-
-    assert.strictEqual(changed, true)
-    assert.deepStrictEqual(
-      children.map((token) => token.type),
-      ['link_open', 'strong_open', 'text', 'strong_close', 'link_close']
-    )
-    assert.deepStrictEqual(children[0].attrs, [['href', 'https://example.com'], ['title', 'T']])
-    assert.deepStrictEqual(children[0].meta, { label: '**寿司**' })
-    assert.deepStrictEqual(children[0].map, [4, 5])
-    assert.deepStrictEqual(children[2].map, [4, 5])
-    assert.deepStrictEqual(children[4].map, [4, 5])
-    assert.strictEqual(children[2].content, '寿司')
+  runCase('link pairs respect nesting and the selected range', () => {
+    const tokens = ['link_close', 'link_open', 'text', 'link_open', 'link_close', 'link_close', 'link_open']
+      .map(type => ({ type }))
+    assert.deepStrictEqual(buildLinkCloseMap(tokens, 0, 6), new Map([[3, 4], [1, 5]]))
+    assert.deepStrictEqual(buildLinkCloseMap(tokens, 2, 5), new Map([[3, 4]]))
   })
 
-  runCase('collapsed-ref helper falls back to nearby maps when label tokens are unmapped', () => {
-    const children = getFirstInlineChildren('前 [**寿司**][] 後')
-    children[0].map = [9, 10]
-    children[children.length - 1].map = [9, 10]
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '**寿司**': { href: 'https://example.com/fallback', title: '' }
-    }))
-
-    assert.strictEqual(changed, true)
-    assert.strictEqual(children[0].content, '前 ')
-    assert.deepStrictEqual(children[1].attrs, [['href', 'https://example.com/fallback']])
-    assert.deepStrictEqual(children[1].map, [9, 10])
-    assert.deepStrictEqual(children[5].map, [9, 10])
-    assert.strictEqual(children[6].content, ' 後')
-  })
-
-  runCase('collapsed-ref helper keeps nested wrapper maps on rewrite', () => {
-    const children = getFirstInlineChildren('[***寿司***][]')
-    setAllTokenMaps(children, [7, 8])
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '***寿司***': { href: 'https://example.com/nested', title: '' }
-    }))
-
-    assert.strictEqual(changed, true)
-    assert.deepStrictEqual(
-      children.map((token) => token.type),
-      ['link_open', 'em_open', 'text', 'strong_open', 'text', 'strong_close', 'text', 'em_close', 'link_close']
-    )
-    assert.deepStrictEqual(children[0].attrs, [['href', 'https://example.com/nested']])
-    assert.deepStrictEqual(children[0].map, [7, 8])
-    assert.deepStrictEqual(children[1].map, [7, 8])
-    assert.deepStrictEqual(children[3].map, [7, 8])
-    assert.deepStrictEqual(children[4].map, [7, 8])
-    assert.deepStrictEqual(children[5].map, [7, 8])
-    assert.deepStrictEqual(children[7].map, [7, 8])
-    assert.deepStrictEqual(children[8].map, [7, 8])
-    assert.strictEqual(children[4].content, '寿司')
-  })
-
-  runCase('collapsed-ref helper preserves maps across split-bracket rewrite paths', () => {
-    const children = getFirstInlineChildren('前[**寿司**][]後')
-    setAllTokenMaps(children, [15, 16])
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '**寿司**': { href: 'https://example.com/split', title: '' }
-    }))
-
-    assert.strictEqual(changed, true)
-    assert.deepStrictEqual(
-      children.map((token) => token.type),
-      ['text', 'link_open', 'strong_open', 'text', 'strong_close', 'link_close', 'text']
-    )
-    assert.strictEqual(children[0].content, '前')
-    assert.strictEqual(children[6].content, '後')
-    assert.deepStrictEqual(children[0].map, [15, 16])
-    assert.deepStrictEqual(children[1].map, [15, 16])
-    assert.deepStrictEqual(children[5].map, [15, 16])
-    assert.deepStrictEqual(children[6].map, [15, 16])
-  })
-
-  runCase('collapsed-ref helper falls back to label maps for unmapped outer wrapper pairs', () => {
-    const children = [
-      createWrapperToken('strong_close', '**', -1),
-      createTextToken('[', [17, 18]),
-      createWrapperToken('strong_open', '**', 1, [17, 18]),
-      createTextToken('寿司', [17, 18]),
-      createWrapperToken('strong_close', '**', -1, [17, 18]),
-      createTextToken(']', [17, 18]),
-      createTextToken('[]', [17, 18]),
-      createWrapperToken('strong_open', '**', 1)
+  runCase('bracketed emphasis leaves independent link labels and their neighbors intact', () => {
+    const baseline = new MarkdownIt()
+    const sources = [
+      '[**注意**] [詳細](u)',
+      '[**注意**][詳細](u)',
+      '[**注意**] <https://example.org>',
+      '*前* [**注意**] [**詳細**](u) *後*',
+      '[**注意**] [詳細]',
+      '[*注意*]　[詳細]'
     ]
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '**寿司**': { href: 'https://example.com/pair-fallback', title: '' }
-    }))
-
-    assert.strictEqual(changed, true)
-    assert.deepStrictEqual(
-      children.map((token) => token.type),
-      ['link_open', 'strong_open', 'strong_open', 'text', 'strong_close', 'strong_close', 'link_close']
-    )
-    assert.deepStrictEqual(children[0].map, [17, 18])
-    assert.deepStrictEqual(children[1].map, [17, 18])
-    assert.deepStrictEqual(children[5].map, [17, 18])
-    assert.deepStrictEqual(children[6].map, [17, 18])
-  })
-
-  runCase('collapsed-ref helper preserves maps on split-only no-rewrite paths', () => {
-    const children = getFirstInlineChildren('**[寿司][]**')
-    setAllTokenMaps(children, [19, 20])
-    const changed = convertCollapsedReferenceLinks(children, createCollapsedRefState({
-      '寿司': { href: 'https://example.com/noop', title: '' }
-    }))
-
-    assert.strictEqual(changed, false)
-    assert.deepStrictEqual(
-      children.map((token) => token.type),
-      ['text', 'strong_open', 'text', 'text', 'text', 'text', 'strong_close', 'text']
-    )
-    assert.strictEqual(children[2].content, '[')
-    assert.strictEqual(children[4].content, ']')
-    assert.strictEqual(children[5].content, '[]')
-    assert.deepStrictEqual(children[2].map, [19, 20])
-    assert.deepStrictEqual(children[4].map, [19, 20])
-    assert.deepStrictEqual(children[5].map, [19, 20])
-  })
-
-  runCase('merge helper collapses flagged strong wrappers around a link', () => {
-    const children = getFirstInlineChildren('**店**[x](u)**東京**')
-    setAllTokenMaps(children, [11, 12])
-    for (let i = 0; i < children.length; i++) {
-      if (children[i].type === 'link_open' || children[i].type === 'link_close') {
-        children[i].__strongJaMergeMarksAroundLink = true
+    for (const mode of repairModes) {
+      const md = new MarkdownIt().use(mditStrongJa, { mode })
+      for (const source of sources) {
+        const input = source + '\n\n[別]: /other' + (source.endsWith('[詳細]') ? '\n[詳細]: /detail' : '')
+        assert.strictEqual(md.render(input), baseline.render(input), mode + ' ' + source)
       }
     }
-    const changed = mergeBrokenMarksAroundLinks(children, isWhiteSpace)
-
-    assert.strictEqual(changed, true)
-    assert.strictEqual(children.filter((token) => token.type === 'strong_open').length, 1)
-    assert.strictEqual(children.filter((token) => token.type === 'strong_close').length, 1)
-    assert.strictEqual(children[1].type, 'strong_open')
-    assert.strictEqual(children[4].type, 'link_open')
-    assert.strictEqual(children[6].type, 'link_close')
-    assert.strictEqual(children[9].type, 'strong_close')
-    assert.strictEqual(children[2].content, '店')
-    assert.strictEqual(children[8].content, '東京')
-    assert.deepStrictEqual(children[4].map, [11, 12])
-    assert.deepStrictEqual(children[6].map, [11, 12])
   })
 
-  runCase('merge helper keeps unflagged strong wrappers around a link unchanged', () => {
-    const children = getFirstInlineChildren('**店**[x](u)**東京**')
-    const before = children.map((token) => token.type)
-    const changed = mergeBrokenMarksAroundLinks(children, isWhiteSpace)
-
-    assert.strictEqual(changed, false)
-    assert.deepStrictEqual(children.map((token) => token.type), before)
-  })
-
-  runCase('merge helper keeps bridge whitespace while collapsing flagged strong wrappers', () => {
-    const children = getFirstInlineChildren('**店** [x](u) **東京**')
-    setAllTokenMaps(children, [13, 14])
-    for (let i = 0; i < children.length; i++) {
-      if (children[i].type === 'link_open' || children[i].type === 'link_close') {
-        children[i].__strongJaMergeMarksAroundLink = true
+  runCase('unresolved labels retain code delimiters, entities, images and Unicode spaces', () => {
+    const baseline = new MarkdownIt()
+    const sources = [
+      '[**項目** `x`][]\n\n[**項目** x]: /r',
+      '[**項目** &amp;][]\n\n[**項目**]: /r',
+      '[**項目**![図](img)][]\n\n[**項目**]: /r',
+      '[**注**][図　A]\n\n[図 A]: /r',
+      '[**注**][図\u00a0A]\n\n[図 A]: /r',
+      '![**注**][図　A]\n\n[図 A]: /r'
+    ]
+    for (const mode of repairModes) {
+      const md = new MarkdownIt().use(mditStrongJa, { mode })
+      for (const source of sources) {
+        const expected = baseline.render(source)
+        assert.doesNotMatch(expected, /<a |src="\/r"/)
+        assert.strictEqual(md.render(source), expected, mode + ' ' + source)
       }
     }
-    const changed = mergeBrokenMarksAroundLinks(children, isWhiteSpace)
+  })
 
-    assert.strictEqual(changed, true)
-    assert.strictEqual(children[3].content, ' ')
-    assert.strictEqual(children[7].content, ' ')
-    assert.strictEqual(children[4].type, 'link_open')
-    assert.strictEqual(children[6].type, 'link_close')
-    assert.deepStrictEqual(children[4].map, [13, 14])
-    assert.deepStrictEqual(children[6].map, [13, 14])
+  runCase('resolved and unresolved references preserve tokens, maps and reference metadata', () => {
+    const md = new MarkdownIt().use(mditStrongJa)
+    const input = '前[***寿司***][]と[**注**][図　a]と[**不明**][]後\n\n[***寿司***]: /s "T"\n[図　A]: /fig'
+    let original
+    md.core.ruler.before(postprocessRule, 'mark_reference_maps', state => {
+      const children = state.tokens.find(token => token.type === 'inline').children
+      original = children.map((token, i) => {
+        token.map = [i, i + 1]
+        return { token, content: token.content, meta: token.meta }
+      })
+    })
+    md.core.ruler.after(postprocessRule, 'check_reference_maps', state => {
+      const children = state.tokens.find(token => token.type === 'inline').children
+      assert.strictEqual(children.length, original.length)
+      children.forEach((token, i) => {
+        assert.strictEqual(token, original[i].token)
+        assert.strictEqual(token.content, original[i].content)
+        assert.strictEqual(token.meta, original[i].meta)
+        assert.deepStrictEqual(token.map, [i, i + 1])
+      })
+      const links = children.filter(token => token.type === 'link_open')
+      assert.deepStrictEqual(links.map(token => token.meta.label), ['***寿司***', '図　A'])
+      assert.strictEqual(links[0].attrGet('title'), 'T')
+    })
+    assert.strictEqual(md.render(input), new MarkdownIt().render(input))
+  })
+
+  runCase('reference links and images share the host expansion budget across paragraphs', () => {
+    const first = '[**寿司**][]'
+    const second = '[**寿司**][r]'
+    const cases = [
+      [first, first, '/' + 'x'.repeat(50000), 1],
+      ['![図][r]', second, '/img "' + 'x'.repeat(49997) + '"', 1],
+      [second, second, '/' + 'x'.repeat(49999), 2]
+    ]
+    for (const [a, b, target, expected] of cases) {
+      const label = a === first ? '**寿司**' : 'r'
+      const input = a + '\n\n' + b + '\n\n[' + label + ']: ' + target
+      for (const mode of [null, ...repairModes, 'compatible']) {
+        const md = new MarkdownIt()
+        if (mode) md.use(mditStrongJa, { mode })
+        const env = {}
+        const tokens = md.parse(input, env).flatMap(token => token.children || [])
+        const count = tokens.filter(token => token.type === 'link_open' || token.type === 'image').length
+        assert.strictEqual(count, expected, (mode || 'plain') + ' ' + a + ' ' + b)
+        assert.strictEqual(env.referenceBudget, expected === 2 ? 0 : 49999)
+      }
+    }
   })
 
   if (allPass) {

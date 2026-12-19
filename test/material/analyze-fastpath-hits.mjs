@@ -1,39 +1,7 @@
+import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
 import mditStrongJa from '../../index.js'
-
-const makeRng = (seed) => {
-  let s = seed >>> 0
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0
-    return s / 0x100000000
-  }
-}
-
-const parts = [
-  'a', 'b', 'x', 'y', 'z',
-  '参照', '崩れ', 'と', '。',
-  '(', ')', '[', ']', '_',
-  '*', '**', '***', '****',
-  '`c*d`', '[x](u)', '[a](v)', '[line  \nbreak](u)',
-  '[ref]', '[ref-star]', 'label',
-  '[a**a**[x](v)](u)',
-  'aa**aa***Text***と*More*bb**bb'
-]
-
-const pick = (rng, arr) => arr[(rng() * arr.length) | 0]
-
-const genCase = (rng) => {
-  let src = ''
-  const n = 20 + ((rng() * 30) | 0)
-  for (let i = 0; i < n; i++) {
-    src += pick(rng, parts)
-    if (rng() < 0.14) src += ' '
-  }
-  if (src.indexOf('[') === -1) src += ' ['
-  if (src.indexOf(']') === -1) src += '] '
-  src += ' **崩れ[参照*ラベル][ref と [x](v) の組み合わせ**\n\n[ref]: u\n'
-  return src
-}
+import { makeRng, genCase } from './postprocess-corpus.mjs'
 
 const addCounts = (dst, src) => {
   if (!src || typeof src !== 'object') return
@@ -71,9 +39,27 @@ const shorten = (text, max = 180) => {
   return oneLine.slice(0, max - 1) + '…'
 }
 
+// Check final tokens before the renderer can hide incorrect nesting levels.
+const checkInlineStructure = (state) => {
+  for (const block of state.tokens) {
+    if (block.type !== 'inline') continue
+    const stack = []
+    for (const token of block.children) {
+      if (token.nesting < 0) assert.equal(stack.pop(), token.tag, state.src)
+      assert.equal(token.level, stack.length, state.src)
+      if (token.nesting > 0) {
+        if (token.type === 'link_open') assert.ok(!stack.includes('a'), state.src)
+        stack.push(token.tag)
+      }
+    }
+    assert.equal(stack.length, 0, state.src)
+  }
+}
+
 const run = ({ seed = 20260214, count = 4000, mode = 'aggressive' } = {}) => {
   const rng = makeRng(seed)
   const md = new MarkdownIt().use(mditStrongJa, { mode })
+  md.core.ruler.push('check_inline_structure', checkInlineStructure)
   const totals = {
     brokenRefFastPaths: Object.create(null),
     tailFastPaths: Object.create(null),

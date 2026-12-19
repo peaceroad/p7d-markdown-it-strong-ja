@@ -185,7 +185,7 @@ Representative differences:
 
 ### Step 6: Apply extra direction correction only to single `*`
 
-For a run length of `1`, strong-ja may also inspect the previous single `*` and Japanese context between the two markers. This limits opener/closer inversion in malformed input. The correction runs in `japanese-boundary`, `japanese-boundary-guard` (`japanese`), and `aggressive`, but not `compatible`.
+For a run length of `1`, strong-ja may also inspect the previous single `*` and Japanese context between the two markers. This limits opener/closer inversion in malformed input. The correction runs in `japanese-boundary` and `japanese-boundary-guard` (including the `japanese` alias).
 
 Example:
 
@@ -216,15 +216,15 @@ Example:
 - Input: `**[**[x](v)](u)**`
 - Output: `<p><strong>[</strong><a href="v">x</a>](u)**</p>`
 
-### Step 9: Postprocess only known link/reference-adjacent breakage
+### Step 9: Repair known emphasis patterns
 
-The processing phase changes here. Steps 1-8 belong to inline parsing; Step 9 is a core-rule token postprocess. It rearranges `*` / `**`-related tokens only when an already-built inline token range next to a link or reference matches a known-safe malformed shape. It never converts the range back to source text for reparsing. Option name: `postprocess`.
+After inline parsing, the `postprocess` core rule adjusts emphasis tokens in recognized patterns, including spans around links and inline code. It works directly on the token stream and updates nesting levels from the first changed token.
 
 #### Step 9-1: Collapsed reference matching follows `markdown-it` normalization
 
 ##### 9-1A: Collapsed reference matching (`[label][]`)
 
-Collapsed reference matching (`[label][]`) follows `markdown-it` key normalization. strong-ja does not force matching by deleting `*`/`**` markers from labels.
+`markdown-it` resolves links and images during inline parsing. It includes emphasis markers in reference labels and distinguishes ordinary spaces from ideographic spaces and nonbreaking spaces. Unresolved references remain as parsed, including when the document reaches the shared URL and title expansion limit.
 
 Mismatch example:
 
@@ -252,9 +252,7 @@ Match example:
 
 ##### 9-1B: Inline link handling (`[text](url)`)
 
-- `[text](url)` does not do collapsed-reference label matching.
-- Step 9 only adjusts malformed `*` / `**` wrappers around links.
-- It never forces matching by deleting markers.
+An inline link keeps its own label and destination. For example, in `[**注意**] [詳細](u)` the link text remains `詳細` even if the document contains other reference definitions.
 
 Examples:
 
@@ -455,13 +453,15 @@ Symbols inside Japanese prose may still be emphasized by the existing Japanese-c
 - Default: `true`
 - Set `false` if your stack does not use `markdown-it-attrs`.
 
+With either plugin order, `renderInline('本文\n{.note}')` keeps the last line as text. There is no block to receive the class. This avoids a missing-block error in the softbreak pattern of `markdown-it-attrs` 5.0.1. Attributes attached directly to an inline element still work, as in `**例**{.note}`. The guard also applies to `parseInline()`. Setting `mditAttrs: false` or `mode: 'compatible'` leaves the behavior of the installed attrs plugin unchanged.
+
 ### `postprocess`
 
 - Type: `boolean`
 - Default: `true`
-- Set `false` to disable link/reference postprocess repairs.
+- Set `false` to disable token-level emphasis repairs. The selected mode still controls delimiter handling during inline parsing.
 - In `mode: 'compatible'`, repairs are skipped even when this is `true`.
-- Repairs stay local to malformed link/reference-adjacent spans; valid inputs such as `[w](u) *string*  [w](u)` are left unchanged.
+- Reference resolution stays with `markdown-it` in all modes.
 
 ### `coreRulesBeforePostprocess`
 
@@ -485,6 +485,6 @@ Symbols inside Japanese prose may still be emphasized by the existing Japanese-c
 - Repeated `.use(...)` on the same `MarkdownIt` instance is treated as first-install-wins no-op. Create a new `MarkdownIt` instance for a different plugin option set.
 - Runtime-effective override keys are merged with plugin options, but setup-time behavior (such as rule registration/order) cannot be switched at render time and cannot be retrofitted after the first `.use(...)` on the same `MarkdownIt` instance.
 - `mode` and `postprocess` are runtime-effective via initial install or per-render override. `mditAttrs`, `patchCorePush`, and `coreRulesBeforePostprocess` are setup-time effective after the first `.use(...)` on a `MarkdownIt` instance.
-- This is an ESM plugin (`type: module`) and requires `markdown-it` 15.x as a peer dependency.
+- This ESM plugin requires `markdown-it` `^15.1.0` as a peer dependency.
 - Token construction uses the public `MarkdownIt.Token` static class, and whitespace classification uses the active parser's `md.utils`. The implementation still relies on core rule inspection (`ruler.__rules__`) and a `scanDelims` prototype patch, so parser-internal changes may require plugin updates.
 - `scanDelims` patch is applied once per `MarkdownIt` prototype in the same process.

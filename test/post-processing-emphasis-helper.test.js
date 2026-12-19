@@ -2,6 +2,7 @@ import assert from 'assert'
 import { pathToFileURL } from 'url'
 import MarkdownIt from 'markdown-it'
 import {
+  rebuildInlineLevels,
   rebuildInlineLevelsFrom,
   fixTrailingStrong,
   fixEmOuterStrongSequence,
@@ -73,6 +74,19 @@ export const runPostprocessEmphasisHelperTests = () => {
     }
   }
 
+  runCase('full and suffix level rebuilds match markdown-it at every token boundary', () => {
+    const tokens = new MarkdownIt().parseInline('*前* [**猫**と*犬*](u) 後')[0].children
+    const expected = tokens.map(token => token.level)
+    for (const token of tokens) token.level = -1
+    rebuildInlineLevels(tokens)
+    assert.deepStrictEqual(tokens.map(token => token.level), expected)
+    for (let from = 0; from < tokens.length; from++) {
+      for (let i = from; i < tokens.length; i++) tokens[i].level = -1
+      rebuildInlineLevelsFrom(tokens, from)
+      assert.deepStrictEqual(tokens.map(token => token.level), expected, 'from ' + from)
+    }
+  })
+
   runCase('fixTrailingStrong promotes outer em wrapper to strong and keeps inner em span', () => {
     const tokens = [
       createWrapperToken('em_open', '*'),
@@ -94,9 +108,9 @@ export const runPostprocessEmphasisHelperTests = () => {
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'inner' },
       { type: 'em_open', tag: 'em', nesting: 1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 2, markup: '', content: 'tail' },
-      { type: 'em_close', tag: 'em', nesting: -1, level: 2, markup: '*', content: '' },
+      { type: 'em_close', tag: 'em', nesting: -1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'after' },
-      { type: 'strong_close', tag: 'strong', nesting: -1, level: 1, markup: '**', content: '' }
+      { type: 'strong_close', tag: 'strong', nesting: -1, level: 0, markup: '**', content: '' }
     ])
   })
 
@@ -122,10 +136,35 @@ export const runPostprocessEmphasisHelperTests = () => {
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'left' },
       { type: 'em_open', tag: 'em', nesting: 1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 2, markup: '', content: 'mid' },
-      { type: 'em_close', tag: 'em', nesting: -1, level: 2, markup: '*', content: '' },
+      { type: 'em_close', tag: 'em', nesting: -1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'right' },
-      { type: 'strong_close', tag: 'strong', nesting: -1, level: 1, markup: '**', content: '' }
+      { type: 'strong_close', tag: 'strong', nesting: -1, level: 0, markup: '**', content: '' }
     ])
+  })
+
+  runCase('outer strong repair skips false starts and keeps empty text and metadata', () => {
+    const first = createWrapperToken('em_open', '*')
+    const outer = createWrapperToken('em_open', '*')
+    const empty = createTextToken('')
+    const left = createTextToken('left')
+    left.meta = { original: true }
+    const mid = createTextToken('mid')
+    const right = createTextToken('right')
+    const tokens = [
+      first, outer, createWrapperToken('em_open', '*'), empty, left,
+      createWrapperToken('em_close', '*'), mid, createWrapperToken('em_close', '*'),
+      right, createWrapperToken('strong_open', '**')
+    ]
+    const tracker = trackEarliestChange()
+    assert.strictEqual(fixEmOuterStrongSequence(tokens, tracker.mark), true)
+    assert.strictEqual(tracker.earliest, 1)
+    assert.strictEqual(first.type, 'em_open')
+    assert.strictEqual(outer.type, 'strong_open')
+    assert.strictEqual(tokens[2], empty)
+    assert.strictEqual(tokens[3], left)
+    assert.deepStrictEqual(left.meta, { original: true })
+    assert.strictEqual(tokens[5], mid)
+    assert.strictEqual(tokens[7], right)
   })
 
   runCase('fixLeadingAsteriskEm moves a qualifying leading star into the link-local emphasis span', () => {
@@ -148,9 +187,9 @@ export const runPostprocessEmphasisHelperTests = () => {
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: ' ' },
       { type: 'em_open', tag: 'em', nesting: 1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 2, markup: '', content: 'a' },
-      { type: 'em_close', tag: 'em', nesting: -1, level: 2, markup: '*', content: '' },
+      { type: 'em_close', tag: 'em', nesting: -1, level: 1, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'b*' },
-      { type: 'link_close', tag: 'a', nesting: -1, level: 1, markup: '', content: '' }
+      { type: 'link_close', tag: 'a', nesting: -1, level: 0, markup: '', content: '' }
     ])
   })
 
@@ -172,7 +211,7 @@ export const runPostprocessEmphasisHelperTests = () => {
       { type: 'text', tag: '', nesting: 0, level: 0, markup: '', content: '**' },
       { type: 'em_open', tag: 'em', nesting: 1, level: 0, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 1, markup: '', content: 'ok' },
-      { type: 'em_close', tag: 'em', nesting: -1, level: 1, markup: '*', content: '' },
+      { type: 'em_close', tag: 'em', nesting: -1, level: 0, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 0, markup: '', content: '**' }
     ])
   })
@@ -195,6 +234,7 @@ export const runPostprocessEmphasisHelperTests = () => {
       hasLinkClose: true,
       hasCodeInline: false,
       hasJapaneseContext: false,
+      hasTextStrongMarker: false,
       repairMask: INLINE_REPAIR_TAIL_AFTER_LINK | INLINE_REPAIR_LEADING_ASTERISK_EM,
       hasAsteriskWrapperImbalance: false
     })
@@ -215,9 +255,16 @@ export const runPostprocessEmphasisHelperTests = () => {
       hasLinkClose: false,
       hasCodeInline: false,
       hasJapaneseContext: false,
+      hasTextStrongMarker: false,
       repairMask: INLINE_REPAIR_BALANCE_SANITIZE,
       hasAsteriskWrapperImbalance: true
     })
+  })
+
+  runCase('strong promotion needs a text marker, not a marker inside code', () => {
+    const code = { type: 'code_inline', content: '**' }
+    assert.strictEqual(scanInlinePostprocessSignals([code, createTextToken('*')]).hasTextStrongMarker, false)
+    assert.strictEqual(scanInlinePostprocessSignals([code, createTextToken('**。')]).hasTextStrongMarker, true)
   })
 
   if (allPass) {

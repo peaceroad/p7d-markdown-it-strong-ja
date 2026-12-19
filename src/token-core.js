@@ -12,7 +12,7 @@ import {
   MODE_FLAG_COMPATIBLE,
   MODE_FLAG_AGGRESSIVE,
   MODE_FLAG_JAPANESE_PLUS,
-  hasRuntimeOverride,
+  isEscapedMarkerAt,
   getRuntimeOpt
 } from './token-utils.js'
 
@@ -171,66 +171,34 @@ const isWrapperCloseLike = (code) => {
   return isClosingBracketLike(code) || isPlusQuoteWrapperClose(code) || isBacktick(code)
 }
 
-const findMatchingEmOpen = (tokens, closeIdx) => {
-  let depth = 0
-  for (let i = closeIdx; i >= 0; i--) {
-    const t = tokens[i]
-    if (!t) continue
-    if (t.type === 'em_close') depth++
-    if (t.type === 'em_open') {
-      depth--
-      if (depth === 0) return i
-    }
+const findMatchingOpen = (tokens, closeIdx, openType, closeType) => {
+  let depth = 1
+  for (let i = closeIdx - 1; i >= 0; i--) {
+    const type = tokens[i]?.type
+    if (type === closeType) depth++
+    if (type === openType && --depth === 0) return i
   }
   return -1
-}
-
-const rebuildInlineLevels = (tokens) => {
-  let level = 0
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i]
-    if (!t) continue
-    t.level = level
-    if (t.nesting === 1) level++
-    else if (t.nesting === -1) level--
-  }
 }
 
 const rebuildInlineLevelsFrom = (tokens, startIdx = 0) => {
   if (!tokens || tokens.length === 0) return
-  let from = startIdx > 0 ? startIdx : 0
+  const from = startIdx > 0 ? startIdx : 0
   if (from >= tokens.length) return
-  let level = 0
-  if (from > 0) {
-    const prev = tokens[from - 1]
-    if (prev) {
-      level = prev.level
-      if (prev.nesting === 1) level++
-      else if (prev.nesting === -1) level--
-    }
-  }
+  // markdown-it assigns matching open/close tokens the same level.
+  // A preceding close already carries the depth of the following sibling.
+  const prev = from > 0 ? tokens[from - 1] : null
+  let level = prev ? prev.level + (prev.nesting > 0 ? 1 : 0) : 0
   for (let i = from; i < tokens.length; i++) {
     const t = tokens[i]
     if (!t) continue
+    if (t.nesting < 0) level--
     t.level = level
-    if (t.nesting === 1) level++
-    else if (t.nesting === -1) level--
+    if (t.nesting > 0) level++
   }
 }
 
-const findLinkOpen = (tokens, closeIdx) => {
-  let depth = 0
-  for (let i = closeIdx; i >= 0; i--) {
-    const t = tokens[i]
-    if (!t) continue
-    if (t.type === 'link_close') depth++
-    if (t.type === 'link_open') {
-      depth--
-      if (depth === 0) return i
-    }
-  }
-  return -1
-}
+const rebuildInlineLevels = tokens => rebuildInlineLevelsFrom(tokens, 0)
 
 const nextNonEmptyIndex = (tokens, startIdx) => {
   for (let i = startIdx; i < tokens.length; i++) {
@@ -242,19 +210,7 @@ const nextNonEmptyIndex = (tokens, startIdx) => {
   return -1
 }
 
-const isSingleStarBoundary = (code) => {
-  return code === 0 ||
-    isSoftSpaceCode(code) ||
-    code === CHAR_NEWLINE ||
-    isOpeningBracketLike(code)
-}
-
-const isSingleStarClosingBoundary = (code) => {
-  return code === 0 ||
-    isSoftSpaceCode(code) ||
-    code === CHAR_NEWLINE ||
-    isClosingBracketLike(code)
-}
+const isBlankBoundary = (code) => code === 0 || isSoftSpaceCode(code) || code === CHAR_NEWLINE
 
 const isAsciiGuardOpenWrapper = (code) => {
   return code === 0x22 || // "
@@ -345,12 +301,7 @@ const createScanDelimsLookupCache = (src) => {
 }
 
 const getMaterializedScanDelimsLookupCache = (cache, src) => {
-  if (!cache ||
-      cache.src !== src ||
-      typeof src !== 'string' ||
-      src.length < SCAN_DELIMS_LOOKUP_MIN_SRC_LENGTH) {
-    return null
-  }
+  if (!cache || cache.src !== src) return null
   if (!cache.prevNonSpaceSameLine || !cache.nextNonSpaceSameLine) {
     cache.probeCount++
     if (cache.probeCount >= SCAN_DELIMS_LOOKUP_PROMOTE_AFTER) {
@@ -361,7 +312,7 @@ const getMaterializedScanDelimsLookupCache = (cache, src) => {
 }
 
 const getScanDelimsLookupCache = (state) => {
-  if (!state || typeof state.src !== 'string') return null
+  if (state.src.length < SCAN_DELIMS_LOOKUP_MIN_SRC_LENGTH) return null
   const cached = state[SCAN_DELIMS_LOOKUP_KEY]
   if (cached && cached.src === state.src) return cached
   const next = createScanDelimsLookupCache(state.src)
@@ -448,11 +399,7 @@ const isSentenceBoundaryStop = (code) => {
     code === 0xFF1F || // ？
     code === 0x2E || // .
     code === 0x21 || // !
-    code === 0x3F || // ?
-    code === 0x203C || // ‼
-    code === 0x2047 || // ⁇
-    code === 0x2048 || // ⁈
-    code === 0x2049 // ⁉
+    isExtraSingleStarClosePunct(code)
 }
 
 const findPrevNonSpaceLimited = (src, start, maxLook, lookupCache = null) => {
@@ -478,36 +425,15 @@ const findPrevNonSpaceLimited = (src, start, maxLook, lookupCache = null) => {
   return 0
 }
 
-const findNextNonSpaceLimited = (src, start, max, maxLook, lookupCache = null) => {
-  if (start < 0 || start >= max || start >= src.length) return 0
-  const materializedLookup = getMaterializedScanDelimsLookupCache(lookupCache, src)
-  if (materializedLookup && start < materializedLookup.nextNonSpaceSameLine.length) {
-    const next = materializedLookup.nextNonSpaceSameLine[start] - 1
-    if (next !== -1 && next < max && (next - start) < maxLook) {
-      return codePointAtSafe(src, next)
-    }
-    return 0
-  }
-  let looked = 0
-  for (let i = start; i < max;) {
-    if (looked >= maxLook) break
-    const code = codePointAtSafe(src, i)
-    const size = codePointSize(code)
-    looked += size
-    if (code === CHAR_NEWLINE) return 0
-    if (!isSoftSpaceCode(code)) return code
-    i += size
-  }
-  return 0
-}
-
-const hasJapaneseContextForBracketWrapper = (src, start, pos, max, lastChar, nextChar, lookupCache = null) => {
+const hasJapaneseContextForBracketWrapper = (state, start, pos, lastChar, nextChar) => {
+  const src = state.src
   if (isWrapperOpenLike(nextChar)) {
-    const right = findNextNonSpaceLimited(src, pos, max, SINGLE_STAR_LOOKAROUND_MAX, lookupCache)
-    if (isJapaneseChar(right)) return true
+    const limit = Math.min(state.posMax, pos + SINGLE_STAR_LOOKAROUND_MAX)
+    const right = findNextNonSpaceIndex(src, pos, limit, getScanDelimsLookupCache(state))
+    if (right !== -1 && isJapaneseChar(codePointAtSafe(src, right))) return true
   }
   if (isWrapperCloseLike(lastChar)) {
-    const left = findPrevNonSpaceLimited(src, start - 2, SINGLE_STAR_LOOKAROUND_MAX, lookupCache)
+    const left = findPrevNonSpaceLimited(src, start - 2, SINGLE_STAR_LOOKAROUND_MAX, getScanDelimsLookupCache(state))
     if (isJapaneseChar(left)) return true
   }
   return false
@@ -523,11 +449,7 @@ const scanPrevSingleStarContextFlags = (src, start) => {
       if (!hasJapaneseBetween && isJapaneseChar(code)) hasJapaneseBetween = true
       continue
     }
-    let backslashCount = 0
-    for (let b = i - 1; b >= 0 && src.charCodeAt(b) === 0x5C; b--) {
-      backslashCount++
-    }
-    if ((backslashCount % 2) === 1) continue
+    if (isEscapedMarkerAt(src, i)) continue
     const prevCode = codePointBeforeSafe(src, i, 0)
     const nextCode = codePointAtSafe(src, i + 1, 0)
     if (prevCode === CHAR_ASTERISK || nextCode === CHAR_ASTERISK) continue
@@ -551,11 +473,10 @@ const fixTrailingStrong = (tokens, onChangeStart = null) => {
     if (!tokens[i - 1] || tokens[i - 1].type !== 'em_close') continue
 
     const closeIdx = i - 1
-    const openIdx = findMatchingEmOpen(tokens, closeIdx)
+    const openIdx = findMatchingOpen(tokens, closeIdx, 'em_open', 'em_close')
     if (openIdx === -1) continue
 
     let hasInnerEm = false
-    let emDepth = 0
     let hasStrongBetween = false
     for (let j = openIdx + 1; j < closeIdx; j++) {
       const t = tokens[j]
@@ -564,22 +485,16 @@ const fixTrailingStrong = (tokens, onChangeStart = null) => {
         hasStrongBetween = true
         break
       }
-      if (t.type === 'em_open') {
-        if (emDepth === 0) hasInnerEm = true
-        emDepth++
-      } else if (t.type === 'em_close') {
-        if (emDepth > 0) emDepth--
-      }
+      if (t.type === 'em_open') hasInnerEm = true
     }
     if (hasStrongBetween || !hasInnerEm) continue
 
     const innerOpenIdx = openIdx + 1
-    if (innerOpenIdx + 3 < closeIdx &&
-        tokens[innerOpenIdx] && tokens[innerOpenIdx].type === 'em_open' &&
-        tokens[innerOpenIdx + 1] && tokens[innerOpenIdx + 1].type === 'text' &&
-        tokens[innerOpenIdx + 2] && tokens[innerOpenIdx + 2].type === 'em_close' &&
-        tokens[innerOpenIdx + 3] && tokens[innerOpenIdx + 3].type === 'text' &&
-        closeIdx === innerOpenIdx + 4) {
+    if (closeIdx === innerOpenIdx + 4 &&
+        tokens[innerOpenIdx]?.type === 'em_open' &&
+        tokens[innerOpenIdx + 1]?.type === 'text' &&
+        tokens[innerOpenIdx + 2]?.type === 'em_close' &&
+        tokens[innerOpenIdx + 3]?.type === 'text') {
       const movedOpen = new Token('em_open', 'em', 1)
       movedOpen.markup = '*'
       const movedClose = new Token('em_close', 'em', -1)
@@ -607,12 +522,8 @@ const fixTrailingStrong = (tokens, onChangeStart = null) => {
 
     const strongClose = new Token('strong_close', 'strong', -1)
     strongClose.markup = '**'
-    const trailingReplacement = []
-    if (before) {
-      token.content = before
-      trailingReplacement.push(token)
-    }
-    trailingReplacement.push(strongClose)
+    token.content = before
+    const trailingReplacement = [token, strongClose]
     if (after) {
       const tail = new Token('text', '', 0)
       tail.content = after
@@ -625,68 +536,38 @@ const fixTrailingStrong = (tokens, onChangeStart = null) => {
   return changed
 }
 
+// Empty text tokens don't interrupt the pattern, but must survive the rewrite.
+const wrapperAfterText = (tokens, from, type) => {
+  const text = nextNonEmptyIndex(tokens, from)
+  if (text === -1 || tokens[text].type !== 'text') return -1
+  const wrapper = nextNonEmptyIndex(tokens, text + 1)
+  return wrapper !== -1 && tokens[wrapper].type === type ? wrapper : -1
+}
+
 function fixEmOuterStrongSequence(tokens, onChangeStart = null) {
   let changed = false
   let i = 0
   while (i < tokens.length) {
-    const idx0 = nextNonEmptyIndex(tokens, i)
-    if (idx0 === -1) break
-    const t0 = tokens[idx0]
-    if (!t0 || t0.type !== 'em_open') {
-      i = idx0 + 1
-      continue
-    }
-    const idx1 = nextNonEmptyIndex(tokens, idx0 + 1)
-    const idx2 = idx1 === -1 ? -1 : nextNonEmptyIndex(tokens, idx1 + 1)
-    const idx3 = idx2 === -1 ? -1 : nextNonEmptyIndex(tokens, idx2 + 1)
-    const idx4 = idx3 === -1 ? -1 : nextNonEmptyIndex(tokens, idx3 + 1)
-    const idx5 = idx4 === -1 ? -1 : nextNonEmptyIndex(tokens, idx4 + 1)
-    const idx6 = idx5 === -1 ? -1 : nextNonEmptyIndex(tokens, idx5 + 1)
-    const idx7 = idx6 === -1 ? -1 : nextNonEmptyIndex(tokens, idx6 + 1)
-    if (idx7 === -1) break
+    const outerOpen = nextNonEmptyIndex(tokens, i)
+    if (outerOpen === -1) break
+    i = outerOpen + 1
+    const outer = tokens[outerOpen]
+    if (outer.type !== 'em_open') continue
+    const innerOpen = nextNonEmptyIndex(tokens, i)
+    if (innerOpen === -1 || tokens[innerOpen].type !== 'em_open') continue
 
-    const t1 = tokens[idx1]
-    const t2 = tokens[idx2]
-    const t3 = tokens[idx3]
-    const t4 = tokens[idx4]
-    const t5 = tokens[idx5]
-    const t6 = tokens[idx6]
-    const t7 = tokens[idx7]
+    const innerClose = wrapperAfterText(tokens, innerOpen + 1, 'em_close')
+    if (innerClose === -1) continue
+    const outerClose = wrapperAfterText(tokens, innerClose + 1, 'em_close')
+    if (outerClose === -1) continue
+    const strongStart = wrapperAfterText(tokens, outerClose + 1, 'strong_open')
+    if (strongStart === -1) continue
 
-    if (!t1 || !t2 || !t3 || !t4 || !t5 || !t6 || !t7) {
-      i = idx0 + 1
-      continue
-    }
-    if (t1.type !== 'em_open') {
-      i = idx0 + 1
-      continue
-    }
-    if (t3.type !== 'em_close' || t5.type !== 'em_close') {
-      i = idx0 + 1
-      continue
-    }
-    if (t7.type !== 'strong_open') {
-      i = idx0 + 1
-      continue
-    }
-    if (t2.type !== 'text' || !t2.content) {
-      i = idx0 + 1
-      continue
-    }
-    if (t4.type !== 'text' || !t4.content) {
-      i = idx0 + 1
-      continue
-    }
-    if (t6.type !== 'text' || !t6.content) {
-      i = idx0 + 1
-      continue
-    }
-
-    if (onChangeStart) onChangeStart(idx0)
-    t0.type = 'strong_open'
-    t0.tag = 'strong'
-    t0.markup = '**'
-    t0.nesting = 1
+    if (onChangeStart) onChangeStart(outerOpen)
+    outer.type = 'strong_open'
+    outer.tag = 'strong'
+    outer.markup = '**'
+    outer.nesting = 1
 
     const emOpen = new Token('em_open', 'em', 1)
     emOpen.markup = '*'
@@ -696,17 +577,17 @@ function fixEmOuterStrongSequence(tokens, onChangeStart = null) {
     strongClose.markup = '**'
 
     const replacement = [
-      ...tokens.slice(idx1 + 1, idx3),
+      ...tokens.slice(innerOpen + 1, innerClose),
       emOpen,
-      ...tokens.slice(idx3 + 1, idx5),
+      ...tokens.slice(innerClose + 1, outerClose),
       emClose,
-      ...tokens.slice(idx5 + 1, idx7),
+      ...tokens.slice(outerClose + 1, strongStart),
       strongClose
     ]
-    tokens.splice(idx1, idx7 - idx1 + 1, ...replacement)
+    tokens.splice(innerOpen, strongStart - innerOpen + 1, ...replacement)
 
     changed = true
-    i = idx1 + replacement.length
+    i = innerOpen + replacement.length
   }
   return changed
 }
@@ -714,13 +595,12 @@ function fixEmOuterStrongSequence(tokens, onChangeStart = null) {
 const shiftEmWithLeadingStar = (
   tokens,
   rangeStart,
-  rangeEnd,
   closeIdx,
   isWhiteSpace,
   onChangeStart = null
 ) => {
-  let openIdx = findMatchingEmOpen(tokens, closeIdx)
-  if (openIdx === -1 || openIdx < rangeStart || openIdx >= rangeEnd) return false
+  const openIdx = findMatchingOpen(tokens, closeIdx, 'em_open', 'em_close')
+  if (openIdx < rangeStart) return false
 
   for (let j = openIdx + 1; j < closeIdx; j++) {
     if (!tokens[j]) continue
@@ -751,41 +631,28 @@ const shiftEmWithLeadingStar = (
 
   const emOpen = new Token('em_open', 'em', 1)
   emOpen.markup = '*'
-  const prefixReplacement = []
-  if (before) {
-    starToken.content = before
-    prefixReplacement.push(starToken)
-  }
-  prefixReplacement.push(emOpen)
-  if (after) {
-    const afterToken = new Token('text', '', 0)
-    afterToken.content = after
-    prefixReplacement.push(afterToken)
-  }
-  const prefixDelta = prefixReplacement.length - 1
-  tokens.splice(starTokenIdx, 1, ...prefixReplacement)
-  if (starTokenIdx < openIdx) {
-    openIdx += prefixDelta
-    closeIdx += prefixDelta
-  }
-
+  // The search requires text on both sides of the star, before the original opener.
   const openToken = tokens[openIdx]
-  if (!openToken) return false
+  const afterToken = new Token('text', '', 0)
+  afterToken.content = after
+  starToken.content = before
+  tokens.splice(starTokenIdx + 1, 0, emOpen, afterToken)
+  closeIdx += 2
+
   openToken.type = 'em_close'
   openToken.tag = 'em'
   openToken.markup = '*'
   openToken.nesting = -1
 
-  const tailReplacement = []
-  const tailIdx = closeIdx - 1
-  if (tailIdx >= 0 && tokens[tailIdx] && tokens[tailIdx].type === 'text') {
-    tokens[tailIdx].content += '*'
+  const previous = tokens[closeIdx - 1]
+  if (previous?.type === 'text') {
+    previous.content += '*'
+    tokens.splice(closeIdx, 1)
   } else {
     const tail = new Token('text', '', 0)
     tail.content = '*'
-    tailReplacement.push(tail)
+    tokens[closeIdx] = tail
   }
-  tokens.splice(closeIdx, 1, ...tailReplacement)
   return true
 }
 
@@ -795,15 +662,13 @@ const fixLeadingAsteriskEm = (tokens, isWhiteSpace, onChangeStart = null) => {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]
     if (!t || t.type !== 'em_close') continue
-    const nextIdx = nextNonEmptyIndex(tokens, i + 1)
-    if (nextIdx === -1 || tokens[nextIdx].type !== 'link_close') continue
-    const linkCloseIdx = nextIdx
-    const linkOpenIdx = findLinkOpen(tokens, linkCloseIdx)
+    const linkCloseIdx = nextNonEmptyIndex(tokens, i + 1)
+    if (linkCloseIdx === -1 || tokens[linkCloseIdx].type !== 'link_close') continue
+    const linkOpenIdx = findMatchingOpen(tokens, linkCloseIdx, 'link_open', 'link_close')
     if (linkOpenIdx === -1) continue
     if (shiftEmWithLeadingStar(
       tokens,
       linkOpenIdx + 1,
-      linkCloseIdx,
       i,
       isWhiteSpace,
       onChangeStart
@@ -832,12 +697,9 @@ const patchScanDelims = (md) => {
     }
 
     const baseOpt = this.md ? this.md.__strongJaTokenOpt : null
-    const overrideOpt = this.env && this.env.__strongJaTokenOpt
-    const hasOverride = hasRuntimeOverride(overrideOpt)
-    const opt = hasOverride ? getRuntimeOpt(this, baseOpt, true) : baseOpt
-    if (!opt) {
-      return original.call(this, start, canSplitWord)
-    }
+    // The prototype is shared, but an env override belongs to an installed parser.
+    if (!baseOpt) return original.call(this, start, canSplitWord)
+    const opt = getRuntimeOpt(this, baseOpt)
     const modeFlags = opt.__strongJaModeFlags
     if (modeFlags & MODE_FLAG_COMPATIBLE) {
       return original.call(this, start, canSplitWord)
@@ -862,15 +724,7 @@ const patchScanDelims = (md) => {
       rightJapanese = isJapaneseChar(nextChar)
       let hasJapaneseContext = leftJapanese || rightJapanese
       if (!hasJapaneseContext && count === 1) {
-        hasJapaneseContext = hasJapaneseContextForBracketWrapper(
-          src,
-          start,
-          pos,
-          max,
-          lastChar,
-          nextChar,
-          lookupCache || (lookupCache = getScanDelimsLookupCache(this))
-        )
+        hasJapaneseContext = hasJapaneseContextForBracketWrapper(this, start, pos, lastChar, nextChar)
       }
       if (!hasJapaneseContext && count === 1 && isExtraSingleStarClosePunct(lastChar)) {
         prevStarFlags = ensurePrevStarFlags(src, start, prevStarFlags)
@@ -933,8 +787,8 @@ const patchScanDelims = (md) => {
       // e.g. `[。*a**](u)` where the first `*` should remain opener-only.
       const rightIsOpenWrapper = isWrapperOpenLike(nextChar)
       const leftIsCloseWrapper = isWrapperCloseLike(lastChar)
-      const rightIsBoundary = isSingleStarClosingBoundary(nextChar) || rightIsOpenWrapper
-      const leftIsBoundary = isSingleStarBoundary(lastChar) || leftIsCloseWrapper
+      const rightIsBoundary = forbidOpen || rightIsOpenWrapper || isBlankBoundary(nextChar)
+      const leftIsBoundary = forbidClose || leftIsCloseWrapper || isBlankBoundary(lastChar)
       if (leftJapanese && !rightJapanese && !rightIsBoundary) {
         prevStarFlags = ensurePrevStarFlags(src, start, prevStarFlags)
         if ((prevStarFlags & PREV_STAR_HAS_OPENER) === 0) {
@@ -983,8 +837,6 @@ const patchScanDelims = (md) => {
 export {
   rebuildInlineLevels,
   rebuildInlineLevelsFrom,
-  findLinkOpen,
-  nextNonEmptyIndex,
   fixTrailingStrong,
   fixEmOuterStrongSequence,
   fixLeadingAsteriskEm,

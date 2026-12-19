@@ -316,6 +316,28 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
+  runCase('delimiter lookups allocate only for long inputs that need a neighbor', () => {
+    const md = new MarkdownIt().use(mditStrongJa)
+    const key = Symbol.for('strongJaTokenScanDelimsLookup')
+    const scan = src => {
+      const state = new md.inline.State(src, md, {}, [])
+      for (let i = 0; i < src.length; i++) {
+        if (src[i] === '*') state.scanDelims(i, true)
+      }
+      return state[key]
+    }
+    assert.strictEqual(scan('和* abc'), undefined)
+    assert.strictEqual(scan('a*b*c '.repeat(40)), undefined)
+    const prefix = 'a'.repeat(150)
+    const sparse = scan(prefix + '和* abc')
+    assert.strictEqual(sparse.nextNonSpaceSameLine, null)
+    const dense = scan(prefix + '和* 𠮷\n'.repeat(20))
+    assert.ok(dense.nextNonSpaceSameLine instanceof Int32Array)
+    assert.strictEqual(dense.nextNonSpaceSameLine[prefix.length + 2] - 1, prefix.length + 3)
+    assert.strictEqual(dense.prevNonSpaceSameLine[prefix.length + 4] - 1, prefix.length + 3)
+    assert.strictEqual(dense.nextNonSpaceSameLine[prefix.length + 5], 0)
+  }, allPassRef)
+
   runCase('scanDelims patch is idempotent per prototype', () => {
     const md1 = new MarkdownIt().use(mditStrongJa)
     const patched = md1.inline.State.prototype.scanDelims
@@ -340,6 +362,8 @@ export const runOptionEdgeTests = () => {
   runCase('per-render mode override', () => {
     const input = 'これは**[text](url)**です'
     const md = new MarkdownIt().use(mditStrongJa, { mode: 'compatible' })
+    // A render must not recalculate or mutate the installed settings.
+    Object.freeze(md.__strongJaTokenOpt)
     assert.strictEqual(
       md.render(input),
       '<p>これは**<a href="url">text</a>**です</p>\n'
@@ -348,6 +372,10 @@ export const runOptionEdgeTests = () => {
       md.render(input, { __strongJaTokenOpt: { mode: 'aggressive' } }),
       '<p>これは<strong><a href="url">text</a></strong>です</p>\n'
     )
+    const inherited = Object.create({ mode: 'aggressive' })
+    inherited.postprocess = true
+    assert.strictEqual(md.render(input, { __strongJaTokenOpt: inherited }), md.render(input))
+    assert.strictEqual(md.render(input), '<p>これは**<a href="url">text</a>**です</p>\n')
   }, allPassRef)
 
   runCase('repeated .use is first-install-wins and does not duplicate rules', () => {
@@ -621,68 +649,59 @@ export const runOptionEdgeTests = () => {
     assert.strictEqual(mdJapanese.render(input), expected)
   }, allPassRef)
 
-  runCase('per-render postprocess override', () => {
-    const input = '[**Text**][]'
-    const md = new MarkdownIt().use(mditStrongJa, {
-      mode: 'compatible',
-      postprocess: false
-    })
-    const env = {
-      references: { TEXT: { href: 'https://example.com', title: '' } },
-      __strongJaTokenOpt: { mode: 'aggressive', postprocess: true }
+  runCase('postprocess can be enabled and disabled per render without changing the mode', () => {
+    // These markers remain literal after scanDelims. Only postprocess promotes them.
+    const input = 'é**[東京](u)**é'
+    const raw = 'é**<a href="u">東京</a>**é'
+    const repaired = 'é<strong><a href="u">東京</a></strong>é'
+    for (const postprocess of [true, false]) {
+      const md = new MarkdownIt().use(mditStrongJa, { postprocess })
+      const env = { __strongJaTokenOpt: { postprocess: !postprocess } }
+      assert.strictEqual(md.renderInline(input), postprocess ? repaired : raw)
+      assert.strictEqual(md.renderInline(input, env), postprocess ? raw : repaired)
+      env.__strongJaTokenOpt.postprocess = postprocess
+      assert.strictEqual(md.renderInline(input, env), postprocess ? repaired : raw)
+      assert.strictEqual(md.renderInline(input, { __strongJaTokenOpt: { mode: 'compatible', postprocess: true } }), raw)
     }
-    assert.strictEqual(
-      md.render(input, env),
-      '<p>[<strong>Text</strong>][]</p>\n'
-    )
   }, allPassRef)
 
-  runCase('per-render setup-time override keys are ignored', () => {
-    const input = 'これは**[text](url)**です'
-    const md = new MarkdownIt().use(mditStrongJa, {
-      mode: 'compatible',
-      postprocess: false
-    })
-    assert.strictEqual(
-      md.render(input, {
-        __strongJaTokenOpt: {
-          mditAttrs: false,
-          patchCorePush: false,
-          coreRulesBeforePostprocess: ['inline']
-        }
-      }),
-      md.render(input)
-    )
+  runCase('mode and postprocess override the installed compatible configuration together', () => {
+    const md = new MarkdownIt().use(mditStrongJa, { mode: 'compatible', postprocess: false })
+    const input = 'é**[東京](u)**é'
+    const env = { __strongJaTokenOpt: { mode: 'japanese' } }
+    assert.strictEqual(md.renderInline(input, env), 'é**<a href="u">東京</a>**é')
+    env.__strongJaTokenOpt.postprocess = true
+    assert.strictEqual(md.renderInline(input, env), 'é<strong><a href="u">東京</a></strong>é')
+    assert.strictEqual(md.renderInline(input), 'é**<a href="u">東京</a>**é')
   }, allPassRef)
 
-  runCase('per-render undefined runtime override keys are ignored', () => {
-    const input = 'これは**[text](url)**です'
-    const md = new MarkdownIt().use(mditStrongJa, {
-      mode: 'compatible',
-      postprocess: false
-    })
-    assert.strictEqual(
-      md.render(input, {
-        __strongJaTokenOpt: {
-          mode: undefined,
-          postprocess: undefined
-        }
-      }),
-      md.render(input)
-    )
+  runCase('undefined runtime options preserve the installed mode and postprocess setting', () => {
+    const env = { __strongJaTokenOpt: { mode: undefined, postprocess: undefined } }
+    const md = new MarkdownIt().use(mditStrongJa, { mode: 'compatible' })
+    assert.strictEqual(md.renderInline('これは**[text](url)**です', env), 'これは**<a href="url">text</a>**です')
+    const off = new MarkdownIt().use(mditStrongJa, { postprocess: false })
+    assert.strictEqual(off.renderInline('é**[東京](u)**é', env), 'é**<a href="u">東京</a>**é')
   }, allPassRef)
 
-  runCase('coreRulesBeforePostprocess reorder + normalize', () => {
-    const md = new MarkdownIt()
-    md.core.ruler.push('my_custom_rule', () => {})
-    md.use(mditStrongJa, {
-      coreRulesBeforePostprocess: ['  my_custom_rule  ', 'my_custom_rule']
-    })
-    const names = md.core.ruler.__rules__.map((rule) => rule.name)
-    const customIdx = names.indexOf('my_custom_rule')
-    const postprocessIdx = names.indexOf('strong_ja_token_postprocess')
-    assert.ok(customIdx !== -1 && postprocessIdx !== -1)
-    assert.ok(customIdx < postprocessIdx)
+  runCase('coreRulesBeforePostprocess is normalized at setup even with postprocess disabled', () => {
+    for (const postprocess of [true, false]) {
+      for (const rules of [' my_custom_rule ', ['  my_custom_rule  ', '', null, 'my_custom_rule', 'missing']]) {
+        const md = new MarkdownIt()
+        const names = () => md.core.ruler.__rules__.map(rule => rule.name)
+        md.core.ruler.push('my_custom_rule', () => {})
+        md.core.ruler.push('untouched', () => {})
+        md.use(mditStrongJa, { postprocess, coreRulesBeforePostprocess: rules })
+        const installed = names()
+        const index = installed.indexOf('strong_ja_token_postprocess')
+        assert.ok(index > 0)
+        assert.strictEqual(installed[index - 1], 'my_custom_rule')
+        assert.ok(installed.indexOf('untouched') > index)
+        md.render('é**[東京](u)**é', {
+          __strongJaTokenOpt: { postprocess: !postprocess, coreRulesBeforePostprocess: ['untouched'] }
+        })
+        assert.deepStrictEqual(names(), installed)
+      }
+    }
   }, allPassRef)
 
   runCase('coreRulesBeforePostprocess with cjk_breaks name', () => {
@@ -698,66 +717,65 @@ export const runOptionEdgeTests = () => {
     assert.ok(cjkIdx < postprocessIdx)
   }, allPassRef)
 
-  runCase('cjk_breaks plugin order parity for basic strong-link case', () => {
+  runCase('cjk_breaks plugin order parity for a strong link with either attrs setting', () => {
     const input = '日本語**[Text](https://example.com)**\n次行です。'
-    const mdStrongThenCjk = new MarkdownIt()
-      .use(mditStrongJa)
-      .use(mditCJKBreaks, { either: true })
-    const mdCjkThenStrong = new MarkdownIt()
-      .use(mditCJKBreaks, { either: true })
-      .use(mditStrongJa)
-    assert.strictEqual(mdStrongThenCjk.render(input), mdCjkThenStrong.render(input))
+    for (const mditAttrs of [true, false]) {
+      const mdStrongThenCjk = new MarkdownIt()
+        .use(mditStrongJa, { mditAttrs })
+        .use(mditCJKBreaks, { either: true })
+      const mdCjkThenStrong = new MarkdownIt()
+        .use(mditCJKBreaks, { either: true })
+        .use(mditStrongJa, { mditAttrs })
+      assert.strictEqual(mdStrongThenCjk.render(input), mdCjkThenStrong.render(input))
+    }
   }, allPassRef)
 
-  runCase('cjk_breaks plugin order parity when mditAttrs is false', () => {
-    const input = '日本語**[Text](https://example.com)**\n次行です。'
-    const mdStrongThenCjk = new MarkdownIt()
-      .use(mditStrongJa, { mditAttrs: false })
-      .use(mditCJKBreaks, { either: true })
-    const mdCjkThenStrong = new MarkdownIt()
-      .use(mditCJKBreaks, { either: true })
-      .use(mditStrongJa, { mditAttrs: false })
-    assert.strictEqual(mdStrongThenCjk.render(input), mdCjkThenStrong.render(input))
+  runCase('softbreak handling follows cjk_breaks enable and disable in either plugin order', () => {
+    const input = '**見出し** 日本語\nEnglish'
+    for (const mditAttrs of [true, false]) {
+      for (const cjkFirst of [true, false]) {
+        const md = new MarkdownIt()
+        if (cjkFirst) md.use(mditCJKBreaks)
+        md.use(mditStrongJa, { mditAttrs })
+        if (!cjkFirst) md.use(mditCJKBreaks)
+        const enabled = md.render(input)
+        const disabled = new MarkdownIt().use(mditStrongJa, { mditAttrs }).render(input)
+        assert.notStrictEqual(enabled, disabled)
+        md.disable('cjk_breaks')
+        assert.strictEqual(md.render(input), disabled)
+        md.enable('cjk_breaks')
+        assert.strictEqual(md.render(input), enabled)
+      }
+    }
   }, allPassRef)
 
-  runCase('coreRulesBeforePostprocess still applies when postprocess is false', () => {
-    const md = new MarkdownIt()
-    md.core.ruler.push('my_custom_rule', () => {})
-    md.use(mditStrongJa, {
-      postprocess: false,
-      coreRulesBeforePostprocess: ['my_custom_rule']
-    })
-    const names = md.core.ruler.__rules__.map((rule) => rule.name)
-    const customIdx = names.indexOf('my_custom_rule')
-    const postprocessIdx = names.indexOf('strong_ja_token_postprocess')
-    assert.ok(customIdx !== -1 && postprocessIdx !== -1)
-    assert.ok(customIdx < postprocessIdx)
-  }, allPassRef)
-
-  runCase('patchCorePush true moves restore after late cjk rule', () => {
-    const md = new MarkdownIt().use(mditStrongJa, {
-      mditAttrs: false,
-      patchCorePush: true
-    })
-    md.core.ruler.push('late_cjk_breaks_custom', () => {})
-    const names = md.core.ruler.__rules__.map((rule) => rule.name)
-    const lateIdx = names.indexOf('late_cjk_breaks_custom')
-    const restoreIdx = names.indexOf('strong_ja_restore_softbreaks')
-    assert.ok(lateIdx !== -1 && restoreIdx !== -1)
-    assert.ok(lateIdx < restoreIdx)
-  }, allPassRef)
-
-  runCase('patchCorePush false keeps restore position', () => {
-    const md = new MarkdownIt().use(mditStrongJa, {
-      mditAttrs: false,
-      patchCorePush: false
-    })
-    md.core.ruler.push('late_cjk_breaks_custom', () => {})
-    const names = md.core.ruler.__rules__.map((rule) => rule.name)
-    const lateIdx = names.indexOf('late_cjk_breaks_custom')
-    const restoreIdx = names.indexOf('strong_ja_restore_softbreaks')
-    assert.ok(lateIdx !== -1 && restoreIdx !== -1)
-    assert.ok(restoreIdx < lateIdx)
+  runCase('attrs and late cjk_breaks integration are fixed at setup', () => {
+    for (const mditAttrs of [true, false]) {
+      for (const patchCorePush of [true, false]) {
+        const md = new MarkdownIt()
+        const ruler = md.core.ruler
+        const originalPush = ruler.push
+        const names = () => ruler.__rules__.map(rule => rule.name)
+        md.use(mditStrongJa, { mditAttrs, patchCorePush })
+        assert.strictEqual(ruler.push !== originalPush, !mditAttrs && patchCorePush)
+        ruler.push('late_cjk_breaks_custom', () => {})
+        const installed = names()
+        for (const name of ['strong_ja_token_pre_attrs', 'strong_ja_guard_inline_attrs', 'strong_ja_restore_inline_attrs']) {
+          assert.strictEqual(installed.filter(n => n === name).length, mditAttrs ? 1 : 0)
+        }
+        const restore = installed.indexOf('strong_ja_restore_softbreaks')
+        const late = installed.indexOf('late_cjk_breaks_custom')
+        assert.ok(late !== -1)
+        assert.strictEqual(restore !== -1, !mditAttrs)
+        if (!mditAttrs) assert.strictEqual(late < restore, patchCorePush)
+        const overrides = { mditAttrs: !mditAttrs, patchCorePush: !patchCorePush }
+        const input = 'これは**[text](url)**です\n{.test}'
+        assert.strictEqual(md.renderInline(input, { __strongJaTokenOpt: overrides }), md.renderInline(input))
+        md.use(mditStrongJa, overrides)
+        assert.deepStrictEqual(names(), installed)
+        assert.strictEqual(ruler.push !== originalPush, !mditAttrs && patchCorePush)
+      }
+    }
   }, allPassRef)
 
   runCase('complex broken/tail outputs stay stable across repair modes', () => {
@@ -917,7 +935,7 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('collapsed-ref rewrite does not merge other valid separated link emphasis in the same inline', () => {
+  runCase('resolved collapsed references do not merge other valid separated link emphasis in the same inline', () => {
     const input = '[**\u5bff\u53f8**][] \u3068 **\u5e97**[x](u)**\u6771\u4eac**'
     const env = {
       references: {
@@ -934,7 +952,7 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('boundary modes keep collapsed-ref rewrite local to the repaired label', () => {
+  runCase('boundary modes preserve emphasis on either side of a neighboring link', () => {
     const input = '[**\u5bff\u53f8**][] \u3068 **\u5e97**[x](u)**\u6771\u4eac**'
     const env = {
       references: {
@@ -951,7 +969,7 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('boundary modes keep standalone emphasis between links local when collapsed-ref repair runs earlier in the same inline', () => {
+  runCase('boundary modes preserve standalone emphasis between links after a collapsed reference', () => {
     const input = '[**寿司**][] [w](u) *string*  [w](u)'
     const env = {
       references: {
@@ -969,7 +987,7 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('boundary modes repair nested collapsed-ref labels without widening neighboring emphasis', () => {
+  runCase('boundary modes preserve nested collapsed-ref labels without widening neighboring emphasis', () => {
     const input = '[***寿司***][] と **店**[x](u)**東京**'
     const env = {
       references: {

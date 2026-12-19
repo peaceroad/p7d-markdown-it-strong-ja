@@ -33,21 +33,21 @@ Initial pre-scan captures:
 - marker presence (`*`) in inline content before touching children
 - bracket context (`[` or `]`) from inline content, then confirmed on children when needed
 - link pair presence (`link_open` + `link_close`)
+- literal `**` in text tokens, required to promote a link or inline code to strong emphasis
 - existing emphasis presence (`em/strong`) before any repair stage
 - asterisk-wrapper balance risk for sanitize gating
 - Japanese context only when mode is `japanese-boundary` / `japanese-boundary-guard`
 
-Lazy fields on the same facts object are populated only on the repair paths that need them:
+The pre-scan also records `code_inline` tokens for strong-around-code activation. The first eligible broken-ref pass checks whether the document has any reference definitions and caches that boolean on the core state. Metrics stay on the render environment.
 
-- `code_inline` presence for strong-around-code activation
-- reference count for broken-ref / collapsed-ref stages
-- postprocess metrics sink
-- `link_open -> link_close` map reuse
+The following per-inline data is computed on demand.
+
+- a map of `link_open` to `link_close` indexes
 - broken-ref wrapper-prefix stats
 - broken-ref helper fallback caches when stage hooks are not present
 - earliest changed index for suffix-only `level` rebuild
 
-This keeps non-target paragraphs on the cheap path.
+The link promotion pass keeps the original link pairs in a local map. Each edit preserves the link tokens and shifts every unvisited link by the same amount. The pass subtracts the total change in array length from the current opening index to look up the original pair, then adds it to the closing index. Each edit still invalidates shared caches for later repair stages.
 
 ### 2.3 Broken-Ref Repair Pass (Token-Only)
 
@@ -89,36 +89,25 @@ Main helpers:
 - `tryFixTailPatternTokenOnly`
 - `tryFixTailDanglingStrongCloseTokenOnly`
 
-Flow:
+The scan tracks strong depth and remembers a `link_close` encountered at depth zero. A new strong boundary cancels that candidate. The first nonempty text after the link qualifies only if the next token is `strong_close`. This condition is common to both repairs and avoids scanning the rest of a balanced paragraph from every link.
 
-1. find `link_close` followed by malformed strong-tail pattern
-2. apply token-only tail fix
-3. if pattern does not match, keep unchanged
+`tryRepairTailCandidate` checks the language and emphasis signals before applying either repair. The fixed pattern replaces only its 15 input tokens. Unrecognized tails stay unchanged.
 
-### 2.5 Stage Runner And Final Normalize / Safety
+### 2.5 Stage runner and token levels
 
-`processInlinePostprocessToken(...)` is now a thin runner over four stages, with broken-ref delegated to `src/token-postprocess/broken-ref.js`:
+`processInlinePostprocessToken(...)` runs three stages.
 
-- activation (`tryActivateInlineEmphasis`)
-- broken-ref repair (`runInlineBrokenRefRepairStage`)
-- emphasis repair/sanitize (`runInlineEmphasisRepairStage`)
-- collapsed-ref finalize (`runInlineCollapsedRefStage`)
+1. Activate emphasis around links or inline code with `tryActivateInlineEmphasis`.
+2. Repair known broken emphasis patterns near existing links with `runInlineBrokenRefRepairStage`.
+3. Adjust and balance emphasis with `runInlineEmphasisRepairStage`.
 
-Emphasis-bearing edits mark the earliest changed index and use suffix-only `rebuildInlineLevelsFrom(...)` when possible; full rebuild stays as a generic safety fallback.
+After an edit, `rebuildInlineLevelsFrom` starts at the first changed token, or at zero when the index is unknown. Matching opening and closing tokens have the same level. A preceding close already has the level of the next sibling. This convention lets downstream rules such as `linkify` skip existing link contents correctly.
 
-Collapsed-ref finalize then runs:
+### 2.6 Reference ownership
 
-- `convertCollapsedReferenceLinks`
-- `mergeBrokenMarksAroundLinks`
+markdown-it resolves full, collapsed and shortcut references during inline parsing. It has the original label spelling, including code delimiters and escapes, and enforces the shared URL and title expansion limit for links and images. The plugin leaves that decision intact. It never creates a link from a reference definition, consumes an adjacent link as a label, or splits bracket text to retry a lookup.
 
-Bracket tokenization also treats already-atomic `[`, `]`, and `[]` text tokens as a direct fast path after bracket detection, avoiding a segment-array build for the common retry shape.
-
-Broken-ref and collapsed-ref now both use named orchestrator gate/apply helpers before the token-mutation helpers run. That keeps `processInlinePostprocessToken(...)` at the stage-dispatch level while `broken-ref.js` and `token-link-utils.js` own the candidate and rewrite details.
-
-These helpers now have narrower boundaries as well:
-
-- collapsed-ref scan / candidate / target / link-pair / apply helpers
-- broken-mark merge scan/apply helpers
+For example, `[**注意**] [詳細](u)` keeps the independent link to `u` even when an unrelated definition exists. A reference left unresolved by the parser stays unresolved. The broken-ref stage can still move emphasis markers around an existing link when a known pattern matches.
 
 ## 3. What Changed (Before -> Now)
 
@@ -195,10 +184,16 @@ Effect:
 - `test/post-processing-noop.test.js`
   - heavy malformed/no-op corpus
   - asserts HTML parity with `postprocess:false`
+  - counts indexed reads during postprocess for a balanced paragraph containing 200 links
+  - checks the last link’s identity, metadata, wrapper maps and number of inspections when promoting 160 adjacent links
   - fixtures: `test/post-processing/noop-heavy-cases.txt`
+- `test/post-processing-link-helper.test.js`
+  - checks pairing, original labels, token identity, maps and the shared link/image expansion limit
+- `test/markdown-it-v15-contract.test.js`
+  - checks instance isolation, linkify, attrs registration order, empty input and public runtime APIs
 - `test/postprocess-gate.js` / `npm run test:postprocess-gate`
-  - one-command release gate for postprocess suites + deterministic analyzers
-  - includes fail-safe/noop/progress/fastpath/fastpath-roster/flow/broken-ref-helper/emphasis-helper/emphasis-metrics + postprocess-call/fastpath analyzer runs
+  - runs the postprocess suites and fails on extra inline parse calls
+  - checks token levels, matching tags and link nesting on deterministic inputs in both `japanese` and `aggressive` modes
 
 ### 4.2 Full Regression
 
@@ -269,7 +264,7 @@ When adding/changing token-only fast paths:
 
 ### 7.3 Maintainability
 
-- Runner/helper boundaries are clearer than before: per-inline facts, staged orchestrator helpers, the dedicated broken-ref runner, and collapsed-ref / link-mark finalize helpers are now split into narrower units, with broken-ref and collapsed-ref both using named gate/apply helpers at the orchestrator boundary.
+- The orchestrator runs emphasis repairs on parsed tokens. `broken-ref.js` handles candidate selection and edits. `token-link-utils.js` pairs existing link tokens.
 - Postprocess is still pattern-heavy and order-dependent in broken-ref fast paths.
 - Guard predicates are still numerous; correctness is test-backed, but the remaining readability cost is concentrated in broken-ref signature/guard logic rather than the outer runner flow.
 - Optional observability exists via `state.env.__strongJaPostprocessMetrics`:
@@ -328,7 +323,7 @@ Done when:
 - ranges without any strong-token fast-path signal now short-circuit to `skip-no-active-signature` before fast-path dispatch
 - extracted repair loop helper (`runBrokenRefRepairs`)
 - extracted per-inline orchestrator (`processInlinePostprocessToken`)
-- extracted tail candidate scan/apply helpers (`scanTailRepairCandidateAfterLinkClose`, `tryRepairTailCandidate`)
+- separated forward candidate detection in `fixTailAfterLinkStrongClose` from edits in `tryRepairTailCandidate`
 - flattened broken-ref rewrite decision into a single helper (`shouldAttemptBrokenRefRewrite`) for lower call depth
 - moved broken-ref repair-budget precondition to inline orchestrator and delayed `scanState` allocation to repair-needed cases only
 - all postprocess and full regression suites remain green
