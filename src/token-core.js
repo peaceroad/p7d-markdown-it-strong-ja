@@ -5,7 +5,6 @@ import {
   codePointAtSafe,
   codePointBeforeSafe,
   codePointStartBefore,
-  codePointSize,
   isJapaneseChar,
   isAsciiWordCode,
   isSoftSpaceCode,
@@ -18,11 +17,8 @@ import {
 
 const SCAN_DELIMS_PATCHED = Symbol.for('strongJaTokenScanDelimsPatched')
 const SINGLE_STAR_LOOKAROUND_MAX = 16
-const SCAN_DELIMS_LOOKUP_PROMOTE_AFTER = 8
-const SCAN_DELIMS_LOOKUP_MIN_SRC_LENGTH = 128
 const PREV_STAR_HAS_OPENER = 1
 const PREV_STAR_HAS_JP_BETWEEN = 2
-const SCAN_DELIMS_LOOKUP_KEY = Symbol.for('strongJaTokenScanDelimsLookup')
 
 const isPlusQuoteWrapperOpen = (code) => {
   return code === 0x2018 || // ‘
@@ -171,12 +167,12 @@ const isWrapperCloseLike = (code) => {
   return isClosingBracketLike(code) || isPlusQuoteWrapperClose(code) || isBacktick(code)
 }
 
-const findMatchingOpen = (tokens, closeIdx, openType, closeType) => {
+const findLinkOpen = (tokens, closeIdx) => {
   let depth = 1
   for (let i = closeIdx - 1; i >= 0; i--) {
     const type = tokens[i]?.type
-    if (type === closeType) depth++
-    if (type === openType && --depth === 0) return i
+    if (type === 'link_close') depth++
+    if (type === 'link_open' && --depth === 0) return i
   }
   return -1
 }
@@ -232,151 +228,24 @@ const isAsciiGuardCloseWrapper = (code) => {
     code === 0x60 // `
 }
 
-const materializeScanDelimsLookupCache = (cache) => {
-  if (!cache || typeof cache.src !== 'string') return null
-  if (cache.prevNonSpaceSameLine && cache.nextNonSpaceSameLine) return cache
-  const src = cache.src
-  const len = src.length
-  // Store indexes as `index + 1` so the typed arrays' zero-filled state is
-  // also the "not found" sentinel. This avoids two full-array fill passes on
-  // every promoted inline-state cache.
-  const prevNonSpaceSameLine = new Int32Array(len)
-  const nextNonSpaceSameLine = new Int32Array(len)
-
-  let prev = -1
-  for (let i = 0; i < len; i++) {
+// A lookup only passes soft spaces and at most two ASCII wrappers. The
+// first other character ends the search, including either half of a pair.
+const canRelaxSoftSpace = (src, start, step, max, guardAscii) => {
+  let wrappers = 0
+  for (let i = start; i >= 0 && i < max; i += step) {
     const code = src.charCodeAt(i)
-    if (code === CHAR_NEWLINE) {
-      prev = -1
+    if (code === CHAR_NEWLINE) break
+    if (isSoftSpaceCode(code)) continue
+    if (wrappers === 0 && code === CHAR_ASTERISK) return false
+    if (!guardAscii) return true
+    if (wrappers < 2 && (step > 0 ? isAsciiGuardOpenWrapper(code) : isAsciiGuardCloseWrapper(code))) {
+      wrappers++
       continue
     }
-    if (!isSoftSpaceCode(code)) prev = i
-    const encodedPrev = prev + 1
-    prevNonSpaceSameLine[i] = encodedPrev
-    if (code >= 0xD800 && code <= 0xDBFF &&
-        i + 1 < len &&
-        src.charCodeAt(i + 1) >= 0xDC00 &&
-        src.charCodeAt(i + 1) <= 0xDFFF) {
-      prevNonSpaceSameLine[i + 1] = encodedPrev
-      i++
-    }
+    return !isAsciiWordCode(code)
   }
-
-  let next = -1
-  for (let i = len - 1; i >= 0; i--) {
-    let cpStart = i
-    let code = src.charCodeAt(i)
-    if (code >= 0xDC00 && code <= 0xDFFF &&
-        i > 0 &&
-        src.charCodeAt(i - 1) >= 0xD800 &&
-        src.charCodeAt(i - 1) <= 0xDBFF) {
-      cpStart = i - 1
-      code = src.charCodeAt(cpStart)
-    }
-    if (code === CHAR_NEWLINE) {
-      next = -1
-      continue
-    }
-    if (!isSoftSpaceCode(code)) next = cpStart
-    const encodedNext = next + 1
-    nextNonSpaceSameLine[i] = encodedNext
-    if (cpStart !== i) {
-      nextNonSpaceSameLine[cpStart] = encodedNext
-      i = cpStart
-    }
-  }
-
-  cache.prevNonSpaceSameLine = prevNonSpaceSameLine
-  cache.nextNonSpaceSameLine = nextNonSpaceSameLine
-  return cache
-}
-
-const createScanDelimsLookupCache = (src) => {
-  return {
-    src,
-    probeCount: 0,
-    prevNonSpaceSameLine: null,
-    nextNonSpaceSameLine: null
-  }
-}
-
-const getMaterializedScanDelimsLookupCache = (cache, src) => {
-  if (!cache || cache.src !== src) return null
-  if (!cache.prevNonSpaceSameLine || !cache.nextNonSpaceSameLine) {
-    cache.probeCount++
-    if (cache.probeCount >= SCAN_DELIMS_LOOKUP_PROMOTE_AFTER) {
-      materializeScanDelimsLookupCache(cache)
-    }
-  }
-  return cache.prevNonSpaceSameLine && cache.nextNonSpaceSameLine ? cache : null
-}
-
-const getScanDelimsLookupCache = (state) => {
-  if (state.src.length < SCAN_DELIMS_LOOKUP_MIN_SRC_LENGTH) return null
-  const cached = state[SCAN_DELIMS_LOOKUP_KEY]
-  if (cached && cached.src === state.src) return cached
-  const next = createScanDelimsLookupCache(state.src)
-  state[SCAN_DELIMS_LOOKUP_KEY] = next
-  return next
-}
-
-const findPrevNonSpaceIndex = (src, start, lookupCache = null) => {
-  if (start < 0) return -1
-  const materializedLookup = getMaterializedScanDelimsLookupCache(lookupCache, src)
-  if (materializedLookup && start < materializedLookup.prevNonSpaceSameLine.length) {
-    return materializedLookup.prevNonSpaceSameLine[start] - 1
-  }
-  for (let i = start; i >= 0;) {
-    const cpStart = codePointStartBefore(src, i + 1)
-    if (cpStart === -1) return -1
-    const code = codePointAtSafe(src, cpStart)
-    if (code === CHAR_NEWLINE) return -1
-    if (!isSoftSpaceCode(code)) return cpStart
-    i = cpStart - 1
-  }
-  return -1
-}
-
-const findNextNonSpaceIndex = (src, start, max, lookupCache = null) => {
-  if (start < 0 || start >= max || start >= src.length) return -1
-  const materializedLookup = getMaterializedScanDelimsLookupCache(lookupCache, src)
-  if (materializedLookup && start < materializedLookup.nextNonSpaceSameLine.length) {
-    const next = materializedLookup.nextNonSpaceSameLine[start] - 1
-    return next !== -1 && next < max ? next : -1
-  }
-  for (let i = start; i < max;) {
-    const code = codePointAtSafe(src, i)
-    if (code === CHAR_NEWLINE) return -1
-    if (!isSoftSpaceCode(code)) return i
-    i += codePointSize(code)
-  }
-  return -1
-}
-
-const hasAsciiStartAfterOptionalOpenWrappers = (src, index, max, lookupCache = null) => {
-  let i = index
-  // Two wrappers are enough for common shapes: * [ "word" ]*
-  for (let wrappers = 0; wrappers < 2 && i >= 0 && i < max; wrappers++) {
-    const code = codePointAtSafe(src, i)
-    if (!isAsciiGuardOpenWrapper(code)) break
-    i = findNextNonSpaceIndex(src, i + 1, max, lookupCache)
-    if (i === -1) return false
-  }
-  if (i < 0 || i >= max) return false
-  return isAsciiWordCode(codePointAtSafe(src, i))
-}
-
-const hasAsciiEndBeforeOptionalCloseWrappers = (src, index, lookupCache = null) => {
-  let i = index
-  // Two wrappers are enough for common shapes: *["word"] *
-  for (let wrappers = 0; wrappers < 2 && i >= 0; wrappers++) {
-    const code = codePointAtSafe(src, i)
-    if (!isAsciiGuardCloseWrapper(code)) break
-    i = findPrevNonSpaceIndex(src, i - 1, lookupCache)
-    if (i === -1) return false
-  }
-  if (i < 0) return false
-  return isAsciiWordCode(codePointAtSafe(src, i))
+  // A wrapper alone is a neighbor, even when no ASCII word follows it.
+  return wrappers > 0
 }
 
 const isMarkdownStructuralOpenWrapper = (code) => {
@@ -402,41 +271,12 @@ const isSentenceBoundaryStop = (code) => {
     isExtraSingleStarClosePunct(code)
 }
 
-const findPrevNonSpaceLimited = (src, start, maxLook, lookupCache = null) => {
-  const materializedLookup = start >= 0 ? getMaterializedScanDelimsLookupCache(lookupCache, src) : null
-  if (materializedLookup && start < materializedLookup.prevNonSpaceSameLine.length) {
-    const prev = materializedLookup.prevNonSpaceSameLine[start] - 1
-    if (prev !== -1 && (start - prev) < maxLook) {
-      return codePointAtSafe(src, prev)
-    }
-    return 0
-  }
-  let looked = 0
-  for (let i = start; i >= 0;) {
-    if (looked >= maxLook) break
-    const cpStart = codePointStartBefore(src, i + 1)
-    if (cpStart === -1) break
-    const code = codePointAtSafe(src, cpStart)
-    looked += i - cpStart + 1
-    if (code === CHAR_NEWLINE) return 0
-    if (!isSoftSpaceCode(code)) return code
-    i = cpStart - 1
-  }
-  return 0
-}
-
-const hasJapaneseContextForBracketWrapper = (state, start, pos, lastChar, nextChar) => {
-  const src = state.src
-  if (isWrapperOpenLike(nextChar)) {
-    const limit = Math.min(state.posMax, pos + SINGLE_STAR_LOOKAROUND_MAX)
-    const right = findNextNonSpaceIndex(src, pos, limit, getScanDelimsLookupCache(state))
-    if (right !== -1 && isJapaneseChar(codePointAtSafe(src, right))) return true
-  }
-  if (isWrapperCloseLike(lastChar)) {
-    const left = findPrevNonSpaceLimited(src, start - 2, SINGLE_STAR_LOOKAROUND_MAX, getScanDelimsLookupCache(state))
-    if (isJapaneseChar(left)) return true
-  }
-  return false
+const hasJapaneseBeforeClosingWrapper = (src, end) => {
+  // Count the gap in UTF-16 units. If the last position is a low surrogate,
+  // decode its whole character, just as for a directly adjacent neighbor.
+  const min = Math.max(0, end - SINGLE_STAR_LOOKAROUND_MAX)
+  while (end > min && isSoftSpaceCode(src.charCodeAt(end - 1))) end--
+  return end > min && isJapaneseChar(codePointBeforeSafe(src, end))
 }
 
 const scanPrevSingleStarContextFlags = (src, start) => {
@@ -463,31 +303,34 @@ const ensurePrevStarFlags = (src, start, prevStarFlags) => {
   return scanPrevSingleStarContextFlags(src, start)
 }
 
+// A trailing ** repair requires nested em and no intervening strong.
+const findOuterEmForTrailingStrong = (tokens, closeIdx) => {
+  let depth = 1
+  let nested = false
+  for (let i = closeIdx - 1; i >= 0; i--) {
+    const type = tokens[i]?.type
+    if (type === 'strong_open' || type === 'strong_close') return -1
+    if (type === 'em_close') {
+      depth++
+      nested = true
+    } else if (type === 'em_open' && --depth === 0) {
+      return nested ? i : -1
+    }
+  }
+  return -1
+}
+
 const fixTrailingStrong = (tokens, onChangeStart = null) => {
   let changed = false
   for (let i = 1; i < tokens.length; i++) {
     const token = tokens[i]
     if (!token || token.type !== 'text' || !token.content) continue
+    const closeIdx = i - 1
+    if (tokens[closeIdx]?.type !== 'em_close') continue
     const starIdx = token.content.indexOf('**')
     if (starIdx <= 0) continue
-    if (!tokens[i - 1] || tokens[i - 1].type !== 'em_close') continue
-
-    const closeIdx = i - 1
-    const openIdx = findMatchingOpen(tokens, closeIdx, 'em_open', 'em_close')
+    const openIdx = findOuterEmForTrailingStrong(tokens, closeIdx)
     if (openIdx === -1) continue
-
-    let hasInnerEm = false
-    let hasStrongBetween = false
-    for (let j = openIdx + 1; j < closeIdx; j++) {
-      const t = tokens[j]
-      if (!t) continue
-      if (t.type === 'strong_open' || t.type === 'strong_close') {
-        hasStrongBetween = true
-        break
-      }
-      if (t.type === 'em_open') hasInnerEm = true
-    }
-    if (hasStrongBetween || !hasInnerEm) continue
 
     const innerOpenIdx = openIdx + 1
     if (closeIdx === innerOpenIdx + 4 &&
@@ -599,13 +442,14 @@ const shiftEmWithLeadingStar = (
   isWhiteSpace,
   onChangeStart = null
 ) => {
-  const openIdx = findMatchingOpen(tokens, closeIdx, 'em_open', 'em_close')
-  if (openIdx < rangeStart) return false
-
-  for (let j = openIdx + 1; j < closeIdx; j++) {
-    if (!tokens[j]) continue
-    if (tokens[j].type === 'em_open' || tokens[j].type === 'em_close') return false
+  // A preceding em_close means the span is nested. Never search before the link.
+  let openIdx = closeIdx - 1
+  for (; openIdx >= rangeStart; openIdx--) {
+    const type = tokens[openIdx]?.type
+    if (type === 'em_close') return false
+    if (type === 'em_open') break
   }
+  if (openIdx < rangeStart) return false
 
   let starTokenIdx = -1
   let starPos = -1
@@ -664,7 +508,7 @@ const fixLeadingAsteriskEm = (tokens, isWhiteSpace, onChangeStart = null) => {
     if (!t || t.type !== 'em_close') continue
     const linkCloseIdx = nextNonEmptyIndex(tokens, i + 1)
     if (linkCloseIdx === -1 || tokens[linkCloseIdx].type !== 'link_close') continue
-    const linkOpenIdx = findMatchingOpen(tokens, linkCloseIdx, 'link_open', 'link_close')
+    const linkOpenIdx = findLinkOpen(tokens, linkCloseIdx)
     if (linkOpenIdx === -1) continue
     if (shiftEmWithLeadingStar(
       tokens,
@@ -701,20 +545,25 @@ const patchScanDelims = (md) => {
     if (!baseOpt) return original.call(this, start, canSplitWord)
     const opt = getRuntimeOpt(this, baseOpt)
     const modeFlags = opt.__strongJaModeFlags
-    if (modeFlags & MODE_FLAG_COMPATIBLE) {
-      return original.call(this, start, canSplitWord)
-    }
     const base = original.call(this, start, canSplitWord)
+    if (modeFlags & MODE_FLAG_COMPATIBLE) return base
     const plusMode = (modeFlags & MODE_FLAG_JAPANESE_PLUS) !== 0
     const aggressiveMode = (modeFlags & MODE_FLAG_AGGRESSIVE) !== 0
+    const count = base?.length || 1
+    const checkDirection = !aggressiveMode && count === 1
+    const bothAllowed = base?.can_open && base.can_close
+    if (bothAllowed && !checkDirection) return base
+
     const max = this.posMax
-    let lookupCache = null
     const lastChar = codePointBeforeSafe(src, start, 0x20)
-
-    const count = base && base.length ? base.length : 1
     const pos = start + count
-
     const nextChar = codePointAtSafe(src, pos, 0x20)
+    // Only wrappers and certain punctuation can force a single star to one side.
+    const rightIsOpenWrapper = checkDirection && isWrapperOpenLike(nextChar)
+    const leftIsCloseWrapper = checkDirection && isWrapperCloseLike(lastChar)
+    const leftIsExtraClosePunct = checkDirection && isExtraSingleStarClosePunct(lastChar)
+    if (bothAllowed && !rightIsOpenWrapper && !leftIsCloseWrapper && !leftIsExtraClosePunct) return base
+
     let prevStarFlags = -1
 
     let leftJapanese = false
@@ -723,10 +572,10 @@ const patchScanDelims = (md) => {
       leftJapanese = isJapaneseChar(lastChar)
       rightJapanese = isJapaneseChar(nextChar)
       let hasJapaneseContext = leftJapanese || rightJapanese
-      if (!hasJapaneseContext && count === 1) {
-        hasJapaneseContext = hasJapaneseContextForBracketWrapper(this, start, pos, lastChar, nextChar)
+      if (!hasJapaneseContext && leftIsCloseWrapper) {
+        hasJapaneseContext = hasJapaneseBeforeClosingWrapper(src, start - 1)
       }
-      if (!hasJapaneseContext && count === 1 && isExtraSingleStarClosePunct(lastChar)) {
+      if (!hasJapaneseContext && leftIsExtraClosePunct) {
         prevStarFlags = ensurePrevStarFlags(src, start, prevStarFlags)
         hasJapaneseContext = (prevStarFlags & PREV_STAR_HAS_JP_BETWEEN) !== 0
       }
@@ -738,36 +587,13 @@ const patchScanDelims = (md) => {
     // 1) Normalize soft-space neighborhood around the current delimiter run.
     let isLastWhiteSpace = isWhiteSpace(lastChar)
     let isNextWhiteSpace = isWhiteSpace(nextChar)
-    if (isLastWhiteSpace && isSoftSpaceCode(lastChar)) {
-      const prevNonSpaceIdx = findPrevNonSpaceIndex(
-        src,
-        start - 2,
-        lookupCache || (lookupCache = getScanDelimsLookupCache(this))
-      )
-      if (prevNonSpaceIdx !== -1) {
-        const prevNonSpaceLocal = codePointAtSafe(src, prevNonSpaceIdx)
-        const plusStrictAsciiBoundary = plusMode &&
-          hasAsciiEndBeforeOptionalCloseWrappers(src, prevNonSpaceIdx, lookupCache)
-        if (prevNonSpaceLocal !== CHAR_ASTERISK && !plusStrictAsciiBoundary) {
-          isLastWhiteSpace = false
-        }
-      }
+    if (isLastWhiteSpace && isSoftSpaceCode(lastChar) &&
+        canRelaxSoftSpace(src, start - 2, -1, max, plusMode)) {
+      isLastWhiteSpace = false
     }
-    if (isNextWhiteSpace && isSoftSpaceCode(nextChar)) {
-      const nextNonSpaceIdx = findNextNonSpaceIndex(
-        src,
-        pos,
-        max,
-        lookupCache || (lookupCache = getScanDelimsLookupCache(this))
-      )
-      if (nextNonSpaceIdx !== -1) {
-        const nextNonSpace = codePointAtSafe(src, nextNonSpaceIdx)
-        const plusStrictAsciiBoundary = plusMode &&
-          hasAsciiStartAfterOptionalOpenWrappers(src, nextNonSpaceIdx, max, lookupCache)
-        if (nextNonSpace !== CHAR_ASTERISK && !plusStrictAsciiBoundary) {
-          isNextWhiteSpace = false
-        }
-      }
+    if (isNextWhiteSpace && isSoftSpaceCode(nextChar) &&
+        canRelaxSoftSpace(src, pos + 1, 1, max, plusMode)) {
+      isNextWhiteSpace = false
     }
 
     // 2) Compute markdown-it compatible flanking sides from normalized whitespace.
@@ -780,16 +606,13 @@ const patchScanDelims = (md) => {
     const forbidOpen = isClosingBracketLike(nextChar)
     let relaxedOpen = forbidOpen ? false : can_open
     let relaxedClose = forbidClose ? false : can_close
-    let forceOpen = null
-    let forceClose = null
-    if (!aggressiveMode && count === 1) {
+    if (checkDirection) {
       // Keep local directionality to avoid degrading markdown-it-valid runs,
       // e.g. `[。*a**](u)` where the first `*` should remain opener-only.
-      const rightIsOpenWrapper = isWrapperOpenLike(nextChar)
-      const leftIsCloseWrapper = isWrapperCloseLike(lastChar)
       const rightIsBoundary = forbidOpen || rightIsOpenWrapper || isBlankBoundary(nextChar)
       const leftIsBoundary = forbidClose || leftIsCloseWrapper || isBlankBoundary(lastChar)
-      if (leftJapanese && !rightJapanese && !rightIsBoundary) {
+      // The relaxed close flag matters only when markdown-it disallows closing.
+      if (leftJapanese && !rightJapanese && !rightIsBoundary && !base?.can_close) {
         prevStarFlags = ensurePrevStarFlags(src, start, prevStarFlags)
         if ((prevStarFlags & PREV_STAR_HAS_OPENER) === 0) {
           relaxedClose = false
@@ -797,7 +620,6 @@ const patchScanDelims = (md) => {
       } else if (!leftJapanese && rightJapanese && !leftIsBoundary) {
         relaxedOpen = false
       }
-      const leftIsExtraClosePunct = isExtraSingleStarClosePunct(lastChar)
       const canCheckForceOpen =
         leftJapanese && rightIsOpenWrapper && !isMarkdownStructuralOpenWrapper(nextChar)
       const canCheckForceClose =
@@ -807,27 +629,19 @@ const patchScanDelims = (md) => {
         prevStarFlags = ensurePrevStarFlags(src, start, prevStarFlags)
         const hasPrevJapaneseOpener = (prevStarFlags & PREV_STAR_HAS_OPENER) !== 0
         const hasJapaneseSincePrevStar = (prevStarFlags & PREV_STAR_HAS_JP_BETWEEN) !== 0
-        const canForceCloseByPunct = leftIsExtraClosePunct && hasJapaneseSincePrevStar
         if (canCheckForceOpen && !hasPrevJapaneseOpener) {
-          forceOpen = true
-          forceClose = false
-        } else if (leftIsCloseWrapper && rightJapanese && hasPrevJapaneseOpener) {
-          forceOpen = false
-          forceClose = true
-        } else if ((leftIsCloseWrapper || canForceCloseByPunct) &&
-            !rightJapanese &&
-            !rightIsBoundary &&
-            hasPrevJapaneseOpener) {
-          forceOpen = false
-          forceClose = true
+          return { can_open: true, can_close: false, length: count }
+        }
+        // Punctuation alone needs Japanese text after the previous star.
+        if (canCheckForceClose && hasPrevJapaneseOpener &&
+            (leftIsCloseWrapper || hasJapaneseSincePrevStar)) {
+          return { can_open: false, can_close: true, length: count }
         }
       }
     }
-    const finalOpen = forceOpen === null ? ((base && base.can_open) || relaxedOpen) : forceOpen
-    const finalClose = forceClose === null ? ((base && base.can_close) || relaxedClose) : forceClose
     return {
-      can_open: finalOpen,
-      can_close: finalClose,
+      can_open: base?.can_open || relaxedOpen,
+      can_close: base?.can_close || relaxedClose,
       length: count
     }
   }

@@ -114,6 +114,21 @@ export const runPostprocessEmphasisHelperTests = () => {
     ])
   })
 
+  runCase('fixTrailingStrong leaves simple emphasis and intervening strong unchanged', () => {
+    const em = () => createWrapperToken('em_open', '*')
+    const close = () => createWrapperToken('em_close', '*')
+    for (const inner of [
+      [createTextToken('plain')],
+      [em(), createTextToken('nested'), close(), createWrapperToken('strong_open', '**'),
+        createTextToken('strong'), createWrapperToken('strong_close', '**')]
+    ]) {
+      const tokens = [em(), ...inner, close(), createTextToken('tail**')]
+      const before = summarizeTokens(tokens)
+      assert.strictEqual(fixTrailingStrong(tokens), false)
+      assert.deepStrictEqual(summarizeTokens(tokens), before)
+    }
+  })
+
   runCase('fixEmOuterStrongSequence rewrites malformed em-em-strong ordering into balanced strong+em', () => {
     const tokens = [
       createWrapperToken('em_open', '*'),
@@ -193,6 +208,22 @@ export const runPostprocessEmphasisHelperTests = () => {
     ])
   })
 
+  runCase('unmatched emphasis in a link does not search earlier links for an opener', () => {
+    let reads = 0
+    const tokens = [{
+      get type () {
+        reads++
+        return 'text'
+      }
+    }]
+    for (let i = 0; i < 100; i++) {
+      tokens.push(createLinkToken('link_open'), createTextToken(' *a'),
+        createWrapperToken('em_close', '*'), createLinkToken('link_close'))
+    }
+    assert.strictEqual(fixLeadingAsteriskEm(tokens, isWhiteSpace), false)
+    assert.strictEqual(reads, 1)
+  })
+
   runCase('sanitizeEmStrongBalance demotes unmatched wrappers to literal marker text and keeps balanced pairs', () => {
     const tokens = [
       createWrapperToken('strong_close', '**'),
@@ -214,6 +245,16 @@ export const runPostprocessEmphasisHelperTests = () => {
       { type: 'em_close', tag: 'em', nesting: -1, level: 0, markup: '*', content: '' },
       { type: 'text', tag: '', nesting: 0, level: 0, markup: '', content: '**' }
     ])
+  })
+
+  runCase('Japanese detection skips ASCII but checks symbols and astral text after it', () => {
+    const prefix = 'English 123 * '.repeat(100)
+    for (const token of [createTextToken(''), new Token('code_inline', 'code', 0)]) {
+      for (const [suffix, expected] of [['', false], ['é😀', false], ['😀𠮷', true], ['。', true], ['a', false]]) {
+        token.content = prefix + suffix
+        assert.strictEqual(scanInlinePostprocessSignals([token], true).hasJapaneseContext, expected)
+      }
+    }
   })
 
   runCase('scanInlinePostprocessSignals keeps balanced asterisk wrappers out of sanitize-risk path', () => {

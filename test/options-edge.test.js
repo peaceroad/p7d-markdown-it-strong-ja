@@ -316,26 +316,37 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('delimiter lookups allocate only for long inputs that need a neighbor', () => {
-    const md = new MarkdownIt().use(mditStrongJa)
-    const key = Symbol.for('strongJaTokenScanDelimsLookup')
-    const scan = src => {
+  runCase('single stars around quotes still force a direction when markdown-it allows both', () => {
+    const src = '例。*「重要」*。'
+    const scan = md => {
       const state = new md.inline.State(src, md, {}, [])
-      for (let i = 0; i < src.length; i++) {
-        if (src[i] === '*') state.scanDelims(i, true)
-      }
-      return state[key]
+      return [src.indexOf('*'), src.lastIndexOf('*')].map(pos => {
+        const result = state.scanDelims(pos, true)
+        return [result.can_open, result.can_close]
+      })
     }
-    assert.strictEqual(scan('和* abc'), undefined)
-    assert.strictEqual(scan('a*b*c '.repeat(40)), undefined)
-    const prefix = 'a'.repeat(150)
-    const sparse = scan(prefix + '和* abc')
-    assert.strictEqual(sparse.nextNonSpaceSameLine, null)
-    const dense = scan(prefix + '和* 𠮷\n'.repeat(20))
-    assert.ok(dense.nextNonSpaceSameLine instanceof Int32Array)
-    assert.strictEqual(dense.nextNonSpaceSameLine[prefix.length + 2] - 1, prefix.length + 3)
-    assert.strictEqual(dense.prevNonSpaceSameLine[prefix.length + 4] - 1, prefix.length + 3)
-    assert.strictEqual(dense.nextNonSpaceSameLine[prefix.length + 5], 0)
+    assert.deepStrictEqual(scan(new MarkdownIt()), [[true, true], [true, true]])
+    assert.deepStrictEqual(scan(new MarkdownIt().use(mditStrongJa)), [[true, false], [false, true]])
+  }, allPassRef)
+
+  runCase('soft spaces stop at the active range, line breaks and other stars', () => {
+    const md = new MarkdownIt().use(mditStrongJa)
+    const scan = (src, max = src.length) => {
+      const state = new md.inline.State(src, md, {}, [])
+      state.posMax = max
+      return state.scanDelims(src.indexOf('*'), true)
+    }
+    const right = '和* \t　𠮷'
+    assert.strictEqual(scan(right).can_open, true)
+    assert.strictEqual(scan(right, right.indexOf('𠮷')).can_open, false)
+    assert.strictEqual(scan('和* \t　\n語').can_open, false)
+    assert.strictEqual(scan('和* \t　*語').can_open, false)
+    assert.strictEqual(scan('𠮷 \t　*和').can_close, true)
+    assert.strictEqual(scan('語\n\t　*和').can_close, false)
+    assert.strictEqual(scan('和* ["English"]').can_open, false)
+    assert.strictEqual(scan('["English"] *和').can_close, false)
+    assert.strictEqual(scan('和* [ 𠮷 ]').can_open, true)
+    assert.strictEqual(scan('和* [ ').can_open, true)
   }, allPassRef)
 
   runCase('scanDelims patch is idempotent per prototype', () => {

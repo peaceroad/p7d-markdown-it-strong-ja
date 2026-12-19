@@ -20,7 +20,8 @@ const readCases = (content) => {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd()
-    if (line.startsWith('#') || line === '') continue
+    // A blank line can separate reference definitions from the preceding paragraph.
+    if (line.startsWith('#')) continue
 
     const header = line.match(/^\[(.+?)\]$/)
     if (header) {
@@ -103,42 +104,42 @@ const describeInputTraits = (caseName, markdown) => {
   const lines = []
   if (caseName.startsWith('base-fullwidth-space-boundary')) {
     lines.push('入力特性: `！` の直後に全角スペース（U+3000）を置いた `*...*` と、`**` / `*` の直後に英字が始まる場合（スペースあり/なし）を同一段落で比較するケースです。')
-    lines.push('確認観点: 全角スペース境界での開始判定が過剰にならないこと、`**English...**` と `** English...**` の差、および単一 `*` でも同様の差が一貫して説明できること。')
+    lines.push('「非常に多彩です！」の前にある閉じ忘れの ** が、後続の英語のどこまで影響するかを確認します。')
     return lines
   }
   if (caseName.startsWith('base-plus-space-contrast-ladder')) {
     lines.push('入力特性: 単一 `*` / `**` / `***` / `****` で「半角スペースあり」と「半角スペースなし」を同じ段落に並べた比較ケースです。')
-    lines.push('確認観点: `japanese-boundary` と `japanese-boundary-guard` の境界差（スペース直後の英字をどこまで強調扱いにするか）が段階的に見えること。')
+    lines.push('二つの英語表現をつなぐ「と」に注目してください。英語の代わりに「と」だけが強調される場合があります。')
     return lines
   }
   if (caseName.startsWith('base-link-and-code-outer-markers')) {
     lines.push('入力特性: `[]()` と `[][]`、およびインラインコード `` `...` `` の外側に `*` / `**` を重ねた日英混在ケースです。')
-    lines.push('確認観点: リンク・参照リンク・コードをまたぐ強調で、モード間の回復差と未解決 `*` の残し方が直感的に比較できること。')
+    lines.push('「寿司」と「ラーメン」のリンクが個別に強調され、参照リンクの sushi、ramen、見た目の美しさもクリックできるかを確認します。')
     return lines
   }
   if (caseName.startsWith('base-japanese-bracket-and-punctuation')) {
     lines.push('入力特性: 鍵括弧・括弧・引用符（「」,『』,(),〈〉,【】,“”,〝〟）に加えて、半角記号で囲まれた語句（("..."), [...], {...}, <...>, #...#, ;...;, @...@, +...+, =...=, ~...~, |...|, :...:, !...!, ?...?）の外側に `*...*` を置いた日英混在ケースです。')
-    lines.push('確認観点: 日本語記号だけでなく、半角記号まわりでも `*` の開始/終了が破綻しないか。')
+    lines.push('「寿司」と『ラーメン』がそれぞれ強調され、その間の「から独自の進化を遂げた」が通常の文字で読めるかを確認します。')
     return lines
   }
   if (caseName.startsWith('grouped-single-spillover')) {
     lines.push('入力特性: 先頭文で単一 `*` を崩し、後続文の `*` / `**` 解釈に波及するかを確認するケースです。')
-    lines.push('確認観点: 単一 `*` の補正が段落全体を過剰に巻き込まないこと。')
+    lines.push('「非常に多彩です」の前で開いた強調が、別の文の「職人の技」まで続いていないかを確認します。')
     return lines
   }
   if (caseName.startsWith('grouped-double-spillover')) {
     lines.push('入力特性: 先頭文で `**` を崩し、後続文の `**` と通常 `*` がどう再配置されるかを確認するケースです。')
-    lines.push('確認観点: `**` 系での回復量と、互換モードとの差分の妥当性。')
+    lines.push('「職人の技」だけを太字にできているか、前後の文章が太字になっていないかを確認します。')
     return lines
   }
   if (caseName.startsWith('grouped-dense-mixed-cross-sentence')) {
     lines.push('入力特性: `*` / `**` / `***` を混在させ、文境界をまたぐ崩れ入力を1段落に集約した高密度ケースです。')
-    lines.push('確認観点: 回復力（タグ化）と安全性（未解決 `*` 残し）のバランス。')
+    lines.push('「ラーメン」の付近で記号が余ったときに、後続の「職人の技」や英文の強調範囲がどう変わるかを確認します。')
     return lines
   }
   if (caseName.startsWith('grouped-multi-space-vs-nospace')) {
     lines.push('入力特性: `***` / `****` で「直後にスペースあり」と「スペースなし」を同居させた比較ケースです。')
-    lines.push('確認観点: 複数 `*` での境界規則が、スペース有無で一貫して説明可能か。')
+    lines.push('「職人の技」と英文の引用部分を比べて、空白が強調範囲に入るか、星印が残るかを確認します。')
     return lines
   }
 
@@ -171,69 +172,28 @@ const summarizeMode = (label, output, markdownItOutput) => {
     sameAsMarkdownIt,
     stars,
     emCount,
-    strongCount,
-    emphasisTotal: emCount + strongCount
+    strongCount
   }
 }
 const buildAssessment = (caseName, markdown, stats) => {
-  const modeSummary = [
-    `base(${stats.base.sameAsMarkdownIt ? 'SAME' : 'DIFF'}, em:${stats.base.emCount}, strong:${stats.base.strongCount}, literal*:${stats.base.stars})`,
-    `plus(${stats.plus.sameAsMarkdownIt ? 'SAME' : 'DIFF'}, em:${stats.plus.emCount}, strong:${stats.plus.strongCount}, literal*:${stats.plus.stars})`,
-    `aggressive(${stats.aggressive.sameAsMarkdownIt ? 'SAME' : 'DIFF'}, em:${stats.aggressive.emCount}, strong:${stats.aggressive.strongCount}, literal*:${stats.aggressive.stars})`,
-    `compatible(${stats.compatible.sameAsMarkdownIt ? 'SAME' : 'DIFF'}, em:${stats.compatible.emCount}, strong:${stats.compatible.strongCount}, literal*:${stats.compatible.stars})`
-  ].join(' / ')
-  const lines = []
-  const hasSpaceAfterMulti = /\*{3,6} /.test(markdown)
-  const hasNoSpaceAfterMulti = /\*{3,6}[^\s*]/.test(markdown)
-  lines.push(...describeInputTraits(caseName, markdown))
-  lines.push(`モード別の結果: ${modeSummary}`)
-
-  if (stats.base.emphasisTotal > stats.compatible.emphasisTotal) {
-    lines.push('回復量: base は compatible より強調タグを多く回復しています。読みやすさを優先するなら有利です。')
-  } else if (stats.base.emphasisTotal < stats.compatible.emphasisTotal) {
-    lines.push('回復量: base は compatible より強調タグの回復を抑えています。原文記号の保守を優先するケースです。')
-  } else {
-    lines.push('回復量: base と compatible は同程度の強調タグ数です。主な差は開閉位置です。')
-  }
-
-  if (hasSpaceAfterMulti || hasNoSpaceAfterMulti) {
-    if (stats.plus.sameAsMarkdownIt) {
-      lines.push('multi-* 判定: plus は複数 `*` の境界判定で markdown-it と同じ解釈です（予測しやすさ優先）。')
-    } else {
-      lines.push('multi-* 判定: plus は複数 `*` でも文脈補正を行うため、markdown-it との差分が出ています。')
-    }
-  } else if (stats.plus.stars < stats.base.stars) {
-    lines.push('single-* 判定: plus は base より literal `*` を減らし、単独 `*` の回復を強めています。')
-  } else if (stats.plus.stars > stats.base.stars) {
-    lines.push('single-* 判定: plus は base より安全側（literal維持）に寄る結果です。')
-  } else {
-    lines.push('single-* 判定: plus と base は literal `*` の残り方が同程度です。')
-  }
-
-  if (stats.aggressive.emphasisTotal > stats.base.emphasisTotal) {
-    lines.push('aggressive 傾向: aggressive は base より先頭側の回復を強めるため、タグ化は増えますが文境界をまたぐリスクも上がります。')
-  } else if (stats.aggressive.emphasisTotal < stats.base.emphasisTotal) {
-    lines.push('aggressive 傾向: aggressive でもこのケースでは base よりタグ化が増えていません。')
-  } else {
-    lines.push('aggressive 傾向: aggressive と base のタグ回復量はほぼ同じです。')
-  }
-
+  const lines = describeInputTraits(caseName, markdown)
+  const counts = Object.values(stats).map(({ label, emCount, strongCount, stars }) =>
+    `${label} (em ${emCount}, strong ${strongCount}, * ${stars})`)
+  lines.push(counts.join(' / '))
   return lines
 }
 const createModeTotals = () => ({
-  base: { same: 0, diff: 0, em: 0, strong: 0, stars: 0, emphasisTotal: 0 },
-  plus: { same: 0, diff: 0, em: 0, strong: 0, stars: 0, emphasisTotal: 0 },
-  aggressive: { same: 0, diff: 0, em: 0, strong: 0, stars: 0, emphasisTotal: 0 },
-  compatible: { same: 0, diff: 0, em: 0, strong: 0, stars: 0, emphasisTotal: 0 }
+  base: { same: 0, em: 0, strong: 0, stars: 0 },
+  plus: { same: 0, em: 0, strong: 0, stars: 0 },
+  aggressive: { same: 0, em: 0, strong: 0, stars: 0 },
+  compatible: { same: 0, em: 0, strong: 0, stars: 0 }
 })
 const addModeSummary = (total, summary) => {
   if (!total || !summary) return
   if (summary.sameAsMarkdownIt) total.same++
-  else total.diff++
   total.em += summary.emCount
   total.strong += summary.strongCount
   total.stars += summary.stars
-  total.emphasisTotal += summary.emphasisTotal
 }
 const buildOverallEvaluation = (totals, caseCount) => {
   const rate = (n) => `${Math.round((n / caseCount) * 100)}%`
@@ -247,16 +207,15 @@ const buildOverallEvaluation = (totals, caseCount) => {
     return `<tr><th>${escapeHtml(label)}</th><td>${t.same}/${caseCount} (${rate(t.same)})</td><td>${t.em}</td><td>${t.strong}</td><td>${t.stars}</td></tr>`
   }).join('')
   const notes = [
-    `互換性（markdown-it一致率）は compatible が最上位、次点は base/plus です。`,
-    `回復力（em+strongタグ総数）は aggressive が最も高くなりやすく、plus が続きます。`,
-    `安全側（未解決 * の保持）は compatible と base が多く、plus/aggressive は少なくなる傾向です。`,
-    `実運用の推奨は、互換重視なら compatible、日英混在の直感補正なら plus、積極回復重視なら aggressive です。`
+    '既定の japanese は japanese-boundary-guard と同じ結果になります。',
+    '各モードで、強調したい語句とその前後の助詞がどう表示されるかを見比べてください。同じタグ数でも強調される箇所は変わります。',
+    '本文に残る * の数には、コードの中の星印や、書き手が意図して残した星印も含まれます。'
   ]
   return `
   <section class="case">
     <h2>Overall Mode Evaluation (${caseCount} cases)</h2>
     <table class="summary-table">
-      <thead><tr><th>Mode</th><th>markdown-it一致</th><th>em総数</th><th>strong総数</th><th>未解決*</th></tr></thead>
+      <thead><tr><th>Mode</th><th>markdown-it一致</th><th>em総数</th><th>strong総数</th><th>本文に残る *</th></tr></thead>
       <tbody>${rowHtml}</tbody>
     </table>
     <ul class="assessment-list">${notes.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
@@ -407,12 +366,9 @@ for (let i = 0; i < cases.length; i++) {
     compatible: highlightUnresolvedAsterisksInHtml(outputs.compatible)
   }
 
-  const flags = [
-    ['base vs markdown-it', !stats.base.sameAsMarkdownIt],
-    ['plus vs markdown-it', !stats.plus.sameAsMarkdownIt],
-    ['aggressive vs markdown-it', !stats.aggressive.sameAsMarkdownIt],
-    ['compatible / markdown-it', !stats.compatible.sameAsMarkdownIt]
-  ]
+  const flags = Object.values(stats).map(({ label, sameAsMarkdownIt }) => [
+    `${label} vs markdown-it`, !sameAsMarkdownIt
+  ])
   const assessmentLines = buildAssessment(c.name, c.markdown, stats)
   const badges = flags.map(([label, diff]) => {
     const cls = diff ? 'diff' : 'same'
@@ -439,7 +395,7 @@ for (let i = 0; i < cases.length; i++) {
         </details>
       </article>
       <article>
-        <h3>japanese-boundary-guard</h3>
+        <h3>japanese-boundary-guard（既定）</h3>
         <div class="rendered">${renderedForView.plus}</div>
         <details class="html-source-toggle">
           <summary>HTML Source</summary>
@@ -467,7 +423,7 @@ for (let i = 0; i < cases.length; i++) {
 }
 
 const html = `<!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -524,9 +480,8 @@ const html = `<!doctype html>
 </head>
 <body>
   <h1>Mixed JA/EN Star Cases</h1>
-  <p class="lead">日英混在の同一段落で、前の文に未閉じ・崩れた <code>*</code> を入れたときに、後続文の強調（<code>*</code>, <code>**</code>, <code>***</code>）がどう解釈されるかを比較します。各ケースで <code>japanese-boundary</code> / <code>japanese-boundary-guard</code> / <code>aggressive</code> / <code>compatible（= markdown-it）</code> の差分を確認できます。</p>
-  <p class="lead">ケース名が <code>base-</code> で始まるものは、<code>japanese-boundary</code> の境界判定（全角スペース、鍵括弧、句読点）を重点的に確認するためのケースです。鍵括弧は <code>「」</code>、<code>『』</code>、<code>()</code>、<code>〈〉</code>、<code>【】</code>、および引用符 <code>“”</code> / <code>〝〟</code> も含めて確認します。</p>
-  <p class="lead">Generated from ${escapeHtml(path.basename(inputPath))}. Each case uses the same bilingual paragraph base and changes only marker placement.</p>
+  <p class="lead">日英混在の段落で、かぎ括弧、空白、リンク、コードの前後に置いた星印の解釈を比較します。後半には、強調の閉じ忘れが後の文に影響する例もあります。</p>
+  <p class="lead">入力ファイルは <code>${escapeHtml(path.basename(inputPath))}</code> です。SAME は markdown-it と同じ HTML、DIFF は異なる HTML を示します。</p>
   <div class="controls">
     <button type="button" id="toggle-all-html-source">Open All HTML Source</button>
   </div>

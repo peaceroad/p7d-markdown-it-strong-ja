@@ -79,17 +79,22 @@ Preferred-output coverage:
 - `aggressive`: `9/16`
 - `compatible`: `8/16`
 
-ここから読めること:
+## 強調の範囲を読んで確認した結果（0.11.0）
 
-- **保守的な default として `japanese-boundary-guard` を維持する判断は妥当**。preferred-output coverage が最も高く、user-facing な日本語/日英混在 prose で過変換を抑えるという default 方針にも合う
-- ただし、`japanese-boundary` との差は `13/16` 対 `12/16` で大きくない。`preferred 12` だけを見て圧倒的に優位とは判断しない
-- ただし **universal best ではない**  
-  `* English craft*` や `* \`umami\`*` のように、space-leading English/code を本当に強調したい意図では `japanese-boundary` の方が自然に見える
-- pure-English malformed tail は、`compatible` / baseline 寄りの方が自然に見えるケースがある
-- 同じ Markdown に「literal で残したい」と「emphasis したい」という相反する intent を与えた same-source control を 1 組含めた。この両方を、入力だけを見る決定的な parser が同時に満たすことはできない
-- 現時点では **`japanese-boundary-guard` を厳密に上回る source-only mode は見えていない**
+日本語の本文では、既定の `japanese`（`japanese-boundary-guard`）を推奨します。判断の決め手は、強調したい語句の前後にある助詞や次の文が、普段どおりに読めることです。
 
-この結果は「現在の default 方針が妥当」という判断を支えますが、一般的な自然さの精度を示すものではありません。結論は、**default は安全側として妥当だが、特定の author intent では保守的すぎる**ということです。
+- `和食の基本は**「だし」**です。` では、かぎ括弧を含む「だし」だけが太字になります。続けて `**「戻る」**と**「進む」**` と書いても、助詞の「と」は太字になりません。
+- [混在文の2件目](mixed-ja-en-stars-mode.txt#L7)では、「寿司」と『ラーメン』のリンクを個別に強調できます。参照リンクの定義前の空行も必要です。比較ページでは本文の4件と参照形式の3件を合わせて、リンクが7件あることを確認します。
+- `*味噌汁。*umai* と書いてしまった。次の文では*だし*も強調したい。` では、末尾の余分な星印が `umai*` として残ります。「味噌汁。」と「だし」が別々に強調され、間の文は通常の文字で読めます。
+
+### 意図とずれる例
+
+- `日本語でも*English term*は` では英語が強調されます。`料理メモでは* English craft*という` や ``和食では* `umami`*を`` のように星印の直後に空白があると、既定では星印が残ります。強調したい場合は内側の空白を除くか、`japanese-boundary` を選びます。
+- [混在文の4件目](mixed-ja-en-stars-mode.txt#L19)を短くした `前* English*と*English*を比較します。` では、既定と素の markdown-it は「と」だけを強調します。両方の英語を強調するなら `前*English*と*English*を比較します。` と書きます。最初の星印を本文に残したい場合は `\* English\*` のようにエスケープします。
+- [閉じ忘れの例](mixed-ja-en-stars-mode.txt#L27)では、冒頭の `**非常に多彩です。` から、別の文の「職人の技」の直前まで太字が続きます。日本語の句点で強調が必ず閉じるわけではありません。
+- [リンクとコードの境界](inline-wrapper-matrix.html)では、`menu**[ramen](url)**と` のリンクは太字になりません。英字と星印の間に空白を入れた `menu **[ramen](url)**と` なら太字になります。
+
+16件で既定と `japanese-boundary` の差は1件です。同じ `日本語です。* English* です。` に正反対の意図を与えた2件もあります。入力だけから判別できない場合は、英語の前の空白を手掛かりに変換を控える方針を維持します。
 
 ## `japanese-boundary-guard` を超える候補
 

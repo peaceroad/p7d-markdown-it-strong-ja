@@ -97,7 +97,23 @@ export const runAstralDelimiterTests = () => {
     )
   }, allPassRef)
 
-  runCase('promoted delimiter lookup keeps astral indexes and empty sentinels stable', () => {
+  runCase('the last position before a closing wrapper includes the whole Han character', () => {
+    const prefix = '和* 日本*。'.repeat(20)
+    for (const char of ['吉', '𠮷']) {
+      for (const gap of [14, 15, 16]) {
+        const label = char + ' '.repeat(gap) + ')'
+        const src = `本文。*${label}*a*`
+        const expected = gap < 16 ? `本文。<em>${label}</em>a*` : `本文。*${label}<em>a</em>`
+        for (const mode of ['japanese-boundary', 'japanese-boundary-guard']) {
+          const md = new MarkdownIt().use(mditStrongJa, { mode })
+          assert.strictEqual(md.renderInline(src), expected)
+          assert.strictEqual(md.renderInline(prefix + src), md.renderInline(prefix) + expected)
+        }
+      }
+    }
+  }, allPassRef)
+
+  runCase('repeated soft-space lookups preserve astral neighbors and line boundaries', () => {
     const rightLookupSource = '𠀋* English*𠀋'.repeat(24)
     const leftLookupSource = '𠀋*English *𠀋'.repeat(24)
     const emptyLookupSource = '  *𠀋* \n'.repeat(24)

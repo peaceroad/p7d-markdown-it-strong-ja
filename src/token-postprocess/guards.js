@@ -1,4 +1,5 @@
 import {
+  CHAR_ASTERISK,
   codePointAtSafe,
   codePointBeforeSafe,
   codePointSize,
@@ -7,7 +8,7 @@ import {
   isSoftSpaceCode
 } from '../token-utils.js'
 
-const CHAR_ASTERISK = 0x2A // *
+const NON_ASCII = /[^\x00-\x7F]/
 const INLINE_REPAIR_EM_OUTER_STRONG_SEQUENCE = 1 << 0
 const INLINE_REPAIR_TAIL_AFTER_LINK = 1 << 1
 const INLINE_REPAIR_LEADING_ASTERISK_EM = 1 << 2
@@ -19,15 +20,10 @@ const hasMarkerChars = (text) => {
 }
 
 const isAsteriskEmphasisToken = (token) => {
-  if (!token || !token.type) return false
-  if (token.type !== 'strong_open' &&
-      token.type !== 'strong_close' &&
-      token.type !== 'em_open' &&
-      token.type !== 'em_close') {
-    return false
-  }
-  if (typeof token.markup === 'string' && token.markup.indexOf('_') !== -1) return false
-  return true
+  const type = token?.type
+  if (type !== 'strong_open' && type !== 'strong_close' &&
+      type !== 'em_open' && type !== 'em_close') return false
+  return typeof token.markup !== 'string' || !token.markup.includes('_')
 }
 
 const textTokenHasMarkerChars = (token) => {
@@ -44,7 +40,8 @@ const textTokenHasMarkerChars = (token) => {
 }
 
 const tokenHasJapaneseChars = (token) => {
-  if (!token || (token.type !== 'text' && token.type !== 'code_inline') || !token.content) {
+  if (!token || (token.type !== 'text' && token.type !== 'code_inline') ||
+      typeof token.content !== 'string' || !token.content) {
     return false
   }
   const content = token.content
@@ -53,7 +50,9 @@ const tokenHasJapaneseChars = (token) => {
     return token.__strongJaHasJapaneseChar
   }
   let hasJapanese = false
-  for (let i = 0; i < content.length;) {
+  // Skip the ASCII prefix without decoding each code point in JavaScript.
+  const start = content.charCodeAt(0) < 0x80 ? content.search(NON_ASCII) : 0
+  for (let i = start; i >= 0 && i < content.length;) {
     const code = codePointAtSafe(content, i)
     if (isJapaneseChar(code)) {
       hasJapanese = true

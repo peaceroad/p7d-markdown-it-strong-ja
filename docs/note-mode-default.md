@@ -4,7 +4,7 @@
 
 Keep `japanese` mapped to `japanese-boundary-guard`.
 
-Decision reviewed: 2026-07-11, package version 0.9.3.
+Decision reviewed for package version 0.11.0 with markdown-it 15.1.1.
 
 This is a conservative product-policy decision for user-facing Japanese and mixed Japanese/English prose. It is not a claim that `japanese-boundary-guard` can infer every author's intent.
 
@@ -41,7 +41,7 @@ These values are evidence for the current policy, not general naturalness scores
 - When intent is uncertain, preserving literal markers is safer than producing unintended emphasis.
 - Users who intentionally author space-leading English/code emphasis can opt into `japanese-boundary`.
 
-The margin over `japanese-boundary` is small. The decision therefore rests on the conservative default policy as well as the corpus result.
+The two Japanese modes tie on the mixed sample totals (55 `em`, 47 `strong`, 34 literal stars). Their spans differ. In `前* English*と*English*を比較します。`, the guard and plain markdown-it emphasize the particle `と` alone. The unguarded mode emphasizes both English words. An unmatched opener can also span several sentences. See the [Japanese review and examples](../example/README.md) for the trade-offs.
 
 ## Irreducible Intent Ambiguity
 
