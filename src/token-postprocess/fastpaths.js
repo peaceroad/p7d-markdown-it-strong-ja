@@ -58,6 +58,9 @@ const tryFixTailPatternTokenOnly = (tokens, startIdx, endIdx) => {
   if (!t13 || t13.type !== 'em_close') return false
   if (!isTextToken(t14, true)) return false
 
+  if (t1.markup !== '**' || t5.markup !== '**' || t7.markup !== '**' ||
+      t3.markup !== '*' || t9.markup !== '*' || t11.markup !== '*' || t13.markup !== '*') return false
+
   const splitPos = t14.content.indexOf('**')
   if (splitPos <= 0) return false
   const beforeTailMarker = t14.content.slice(0, splitPos)
@@ -113,11 +116,11 @@ const tryFixTailDanglingStrongCloseTokenOnly = (tokens, startIdx, strongCloseIdx
 // Each matcher below validates the full shape and returns the link opening index.
 // Keep markup and nested-emphasis checks here to distinguish rejected matches.
 const tryFixBrokenRefStrongAroundLinkTokenOnly = (tokens, startIdx, endIdx, linkOpenIdx) => {
-  const headText = tokens[startIdx]
   const earlyStrongClose = tokens[startIdx + 1]
   const middleText = tokens[startIdx + 2]
   const innerStrongOpen = tokens[startIdx + 3]
-  if ((earlyStrongClose.markup && earlyStrongClose.markup !== '**') ||
+  if (tokens[startIdx - 1].markup !== '**' ||
+      (earlyStrongClose.markup && earlyStrongClose.markup !== '**') ||
       (innerStrongOpen.markup && innerStrongOpen.markup !== '**')) {
     return false
   }
@@ -127,24 +130,17 @@ const tryFixBrokenRefStrongAroundLinkTokenOnly = (tokens, startIdx, endIdx, link
   if (tailStrongClose.markup && tailStrongClose.markup !== '**') return false
 
   tailText.content = (tailText.content || '') + '**'
-  const spacer = cloneTextToken(middleText, '')
-  const replacement = [
-    headText,
-    innerStrongOpen,
-    middleText,
-    tailStrongClose,
-    spacer,
-    ...tokens.slice(linkOpenIdx, endIdx - 1),
-    tailText
-  ]
-  tokens.splice(startIdx, endIdx - startIdx + 1, ...replacement)
+  // Make room for the spacer by shifting the link and tail text one slot.
+  // The final strong_close moves into the prefix, so the size stays fixed.
+  tokens.copyWithin(linkOpenIdx + 1, linkOpenIdx, endIdx)
+  tokens[startIdx + 1] = innerStrongOpen
+  tokens[startIdx + 3] = tailStrongClose
+  tokens[linkOpenIdx] = cloneTextToken(middleText, '')
   return true
 }
 
 const tryFixBrokenRefLeadingCloseThenInnerStrongBeforeLinkTokenOnly = (tokens, startIdx, endIdx, linkOpenIdx) => {
-  const leadText = tokens[startIdx]
   const leadingStrongClose = tokens[startIdx + 1]
-  const headText = tokens[startIdx + 2]
   const innerStrongOpen = tokens[startIdx + 3]
   const innerText = tokens[startIdx + 4]
   const innerStrongClose = tokens[startIdx + 5]
@@ -170,15 +166,8 @@ const tryFixBrokenRefLeadingCloseThenInnerStrongBeforeLinkTokenOnly = (tokens, s
   toStrongToken(innerStrongOpen, false)
   innerText.content = (innerText.content || '') + (innerStrongClose.markup || '**')
 
-  const replacement = [
-    leadText,
-    leadingStrongClose,
-    headText,
-    innerStrongOpen,
-    innerText,
-    ...tokens.slice(linkOpenIdx, endIdx + 1)
-  ]
-  tokens.splice(startIdx, endIdx - startIdx + 1, ...replacement)
+  // The prefix and the entire link stay intact.
+  tokens.splice(startIdx + 5, linkOpenIdx - (startIdx + 5))
   return true
 }
 

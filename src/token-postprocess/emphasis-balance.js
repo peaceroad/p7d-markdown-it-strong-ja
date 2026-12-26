@@ -23,12 +23,13 @@ const sanitizeEmStrongBalance = (tokens, onChangeStart = null) => {
     const token = tokens[i]
     if (!token || !token.type) continue
     if (token.type === 'strong_open' || token.type === 'em_open') {
-      stack.push({ type: token.type, idx: i })
+      stack.push(i)
       continue
     }
     if (token.type !== 'strong_close' && token.type !== 'em_close') continue
     const expected = token.type === 'strong_close' ? 'strong_open' : 'em_open'
-    if (stack.length > 0 && stack[stack.length - 1].type === expected) {
+    const openIndex = stack[stack.length - 1]
+    if (openIndex !== undefined && tokens[openIndex].type === expected) {
       stack.pop()
       continue
     }
@@ -37,11 +38,9 @@ const sanitizeEmStrongBalance = (tokens, onChangeStart = null) => {
     changed = true
   }
   for (let i = stack.length - 1; i >= 0; i--) {
-    const entry = stack[i]
-    const token = tokens[entry.idx]
-    if (!token) continue
-    if (onChangeStart) onChangeStart(entry.idx)
-    makeTokenLiteralText(token)
+    const index = stack[i]
+    if (onChangeStart) onChangeStart(index)
+    makeTokenLiteralText(tokens[index])
     changed = true
   }
   return changed

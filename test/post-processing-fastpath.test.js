@@ -67,6 +67,34 @@ export const runPostprocessFastPathTests = () => {
     assert.strictEqual(tokens[5], link)
   })
 
+  runCase('broken-ref repairs preserve a long label without spreading it into splice', () => {
+    const text = content => ({ type: 'text', content })
+    const open = { type: 'link_open', meta: { label: '参照' } }
+    const close = { type: 'link_close' }
+    const label = new Array(150000).fill(text('中'))
+    const link = [open].concat(label, close)
+    const tail = text('後')
+    const around = [
+      { type: 'strong_open', markup: '**' }, text('['), { type: 'strong_close' },
+      text('前'), { type: 'strong_open' }
+    ].concat(link, tail, { type: 'strong_close' })
+    const leading = [
+      text('['), { type: 'strong_close' }, text('['), { type: 'strong_open' },
+      text('前'), { type: 'strong_close' }, text('')
+    ].concat(link)
+    for (const [tokens, start, linkIndex] of [[around, 1, 5], [leading, 0, 7]]) {
+      const pairs = new Map([[linkIndex, linkIndex + link.length - 1]])
+      assert.strictEqual(applyBrokenRefTokenOnlyFastPath(tokens, start, tokens.length - 1, pairs), 1)
+      const moved = start + 5
+      assert.strictEqual(tokens[moved], open)
+      assert.strictEqual(tokens[moved + 1], label[0])
+      assert.strictEqual(tokens[moved + link.length - 1], close)
+    }
+    assert.strictEqual(around.at(-1), tail)
+    assert.strictEqual(tail.content, '後**')
+    assert.strictEqual(leading.at(-1), close)
+  })
+
   const cases = parseCaseSections(CASE_FILE, {
     defaults: { mode: '', bucket: '', key: '', markdown: '' },
     multilineFields: ['markdown'],

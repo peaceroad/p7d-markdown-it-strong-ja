@@ -57,6 +57,16 @@ export const runPostprocessEmphasisMetricsTests = () => {
     assertMetricHit(metrics, 'emphasisSanitize', 'repaired', 'sanitize repaired')
   })
 
+  runCase('only pure link and code promotions can skip the balance check after an edit', () => {
+    for (const src of ['é**[東京](u)**', '地名 é**`東京`**']) {
+      const metrics = renderWithMetrics(src)
+      assertMetricHit(metrics, 'emphasisSanitize', 'skipped-balanced', src)
+      assertMetricMissing(metrics, 'emphasisSanitize', 'attempted', src)
+      const mixed = renderWithMetrics(src + ' _別_')
+      assertMetricHit(mixed, 'emphasisSanitize', 'attempted-after-change', src)
+    }
+  })
+
   runCase('balanced emphasis skips sanitize on no-op path', () => {
     const markdown = '和食では**「だし」**が料理の土台です。説明文では*味*の比較もします。'
     const metrics = renderWithMetrics(markdown, { mode: 'japanese' })

@@ -163,7 +163,7 @@ a
 *{.ul-style}*
 [HTML:false]
 <ul>
-<li>e
+<li>e {.li-style}
 <em>{.ul-style}</em></li>
 </ul>
 

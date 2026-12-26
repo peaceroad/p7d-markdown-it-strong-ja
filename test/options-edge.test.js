@@ -741,23 +741,112 @@ export const runOptionEdgeTests = () => {
     }
   }, allPassRef)
 
-  runCase('softbreak handling follows cjk_breaks enable and disable in either plugin order', () => {
-    const input = '**見出し** 日本語\nEnglish'
-    for (const mditAttrs of [true, false]) {
-      for (const cjkFirst of [true, false]) {
-        const md = new MarkdownIt()
-        if (cjkFirst) md.use(mditCJKBreaks)
-        md.use(mditStrongJa, { mditAttrs })
-        if (!cjkFirst) md.use(mditCJKBreaks)
-        const enabled = md.render(input)
-        const disabled = new MarkdownIt().use(mditStrongJa, { mditAttrs }).render(input)
-        assert.notStrictEqual(enabled, disabled)
-        md.disable('cjk_breaks')
-        assert.strictEqual(md.render(input), disabled)
-        md.enable('cjk_breaks')
-        assert.strictEqual(md.render(input), enabled)
+  runCase('emphasis leaves Japanese-to-ASCII breaks to CJK and markdown-it', () => {
+    const input = '**強調** こんにちは！\nWorld'
+    const mixedBreaks = '*例*文&#10;abc\n別'
+    const cases = [
+      [{}, false, '\n'],
+      [{ either: false }, true, '<br>\n'],
+      [{ either: true }, false, ''],
+      [{ either: true }, true, ''],
+      [{ either: true, normalizeSoftBreaks: true }, false, ''],
+      [{ either: true, spaceAfterPunctuation: 'half' }, false, ' '],
+      [{ either: true, spaceAfterPunctuation: 'full' }, false, '\u3000']
+    ]
+    for (const [options, breaks, separator] of cases) {
+      const reference = new MarkdownIt({ breaks }).use(mditCJKBreaks, options)
+      const expected = '<strong>強調</strong> こんにちは！' + separator + 'World'
+      assert.strictEqual(reference.renderInline(input), expected)
+      const tokens = reference.parse(input, {})
+      // CJK owns normalization of decoded line feeds alongside real soft breaks.
+      const mixedTokens = reference.parseInline(mixedBreaks, {})
+      for (const mditAttrs of [true, false]) {
+        for (const cjkFirst of [true, false]) {
+          const md = new MarkdownIt({ breaks })
+          if (cjkFirst) md.use(mditCJKBreaks, options)
+          md.use(mditStrongJa, { mditAttrs })
+          if (!cjkFirst) md.use(mditCJKBreaks, options)
+          const label = JSON.stringify({ options, breaks, mditAttrs, cjkFirst })
+          assert.strictEqual(md.renderInline(input), expected, label)
+          assert.strictEqual(md.render(input), '<p>' + expected + '</p>\n', label)
+          assert.deepStrictEqual(md.parse(input, {}), tokens, label)
+          assert.deepStrictEqual(md.parseInline(mixedBreaks, {}), mixedTokens, label)
+        }
       }
     }
+  }, allPassRef)
+
+  runCase('CJK handles soft breaks independently of entities and hard breaks in either order', () => {
+    for (const cjkFirst of [true, false]) {
+      for (const mditAttrs of [true, false]) {
+        const md = new MarkdownIt()
+        const options = { either: true, spaceAfterPunctuation: 'half' }
+        if (cjkFirst) md.use(mditCJKBreaks, options)
+        md.use(mditStrongJa, { mditAttrs })
+        if (!cjkFirst) md.use(mditCJKBreaks, options)
+        const line = '<em>例</em>文'
+        const entity = '*例*文&#10;abc'
+        assert.strictEqual(md.render(entity), '<p>' + line + '\nabc</p>\n')
+        for (const eol of ['\n', '\r\n']) {
+          assert.strictEqual(md.render(entity + eol + eol + '別'), '<p>' + line + '\nabc</p>\n<p>別</p>\n')
+          assert.strictEqual(md.renderInline(entity + '文' + eol + 'abc'), line + '\nabc文abc')
+          assert.strictEqual(md.renderInline('*例*文' + eol + 'abc'), line + 'abc')
+          assert.strictEqual(md.renderInline('*例*文。' + eol + 'abc'), line + '。abc')
+          assert.strictEqual(md.renderInline('*例*文  ' + eol + 'abc'), line + '<br>\nabc')
+        }
+        md.disable('cjk_breaks')
+        assert.strictEqual(md.renderInline('*例*文\nabc'), line + '\nabc')
+        md.enable('cjk_breaks')
+        assert.strictEqual(md.renderInline('*例*文\nabc'), line + 'abc')
+      }
+    }
+  }, allPassRef)
+
+  runCase('restore only removed softbreaks before braces on either side of text_join', () => {
+    const plain = new MarkdownIt()
+    for (const first of [true, false]) {
+      for (const rules of [[], ['cjk_breaks'], ['text_join', 'cjk_breaks'], ['cjk_breaks', 'text_join']]) {
+        const md = new MarkdownIt()
+        if (first) md.use(mditCJKBreaks, { either: true })
+        md.use(mditStrongJa, { mditAttrs: false, coreRulesBeforePostprocess: rules })
+        if (!first) md.use(mditCJKBreaks, { either: true })
+        const names = md.core.ruler.__rules__.map(rule => rule.name)
+        assert.strictEqual(names.indexOf('strong_ja_restore_softbreaks'), names.indexOf('cjk_breaks') + 1)
+        const mixed = '*例*文\nabc日\n{.x}'
+        for (const action of ['enable', 'disable', 'enable']) {
+          md[action]('cjk_breaks')
+          const expected = action === 'enable' ? '<em>例</em>文abc日\n{.x}' : plain.renderInline(mixed)
+          assert.strictEqual(md.renderInline(mixed), expected)
+          for (const src of ['日\n{.x}', '日\r\n{.x}', '**日**\n{.x}', '*日*\n{.x}', '日  \n{.x}', '日{.x}\n\n別']) {
+            assert.strictEqual(md.render(src), plain.render(src), action + ' ' + rules + ' ' + src)
+            assert.deepStrictEqual(md.parse(src, {}), plain.parse(src, {}), src)
+          }
+        }
+        const env = { __strongJaTokenOpt: { mode: 'compatible' } }
+        assert.strictEqual(md.renderInline('日\n{.x}', env), '日{.x}')
+        assert.strictEqual(md.renderInline(mixed, env), '<em>例</em>文abc日{.x}')
+      }
+    }
+  }, allPassRef)
+
+  runCase('empty text added by another plugin is not a removed break', () => {
+    const md = new MarkdownIt().use(mditCJKBreaks, { either: true }).use(mditStrongJa, { mditAttrs: false })
+    md.core.ruler.before('cjk_breaks', 'insert_empty', state => {
+      const children = state.tokens[1].children
+      const tail = new MarkdownIt.Token('text', '', 0)
+      tail.content = '{.x}'
+      children.splice(1, 0, new MarkdownIt.Token('text', '', 0), tail)
+    })
+    assert.strictEqual(md.render('日\n別'), '<p>日{.x}別</p>\n')
+  }, allPassRef)
+
+  runCase('text_join before postprocess loses escape provenance', () => {
+    const src = '\\*\\*[東京](u)\\*\\*'
+    const md = new MarkdownIt().use(mditStrongJa)
+    assert.strictEqual(md.renderInline(src), '**<a href="u">東京</a>**')
+    const early = new MarkdownIt().use(mditStrongJa, { coreRulesBeforePostprocess: ['text_join'] })
+    assert.strictEqual(early.renderInline(src), '<strong><a href="u">東京</a></strong>')
+    assert.strictEqual(early.renderInline(src, { __strongJaTokenOpt: { postprocess: false } }), md.renderInline(src))
   }, allPassRef)
 
   runCase('attrs and late cjk_breaks integration are fixed at setup', () => {
@@ -771,7 +860,11 @@ export const runOptionEdgeTests = () => {
         assert.strictEqual(ruler.push !== originalPush, !mditAttrs && patchCorePush)
         ruler.push('late_cjk_breaks_custom', () => {})
         const installed = names()
-        for (const name of ['strong_ja_token_pre_attrs', 'strong_ja_guard_inline_attrs', 'strong_ja_restore_inline_attrs']) {
+        assert.ok(!installed.includes('strong_ja_token_pre_attrs'))
+        assert.ok(!installed.includes('strong_ja_trim_trailing_spaces'))
+        assert.ok(!installed.includes('strong_ja_softbreak_spacing'))
+        assert.strictEqual(installed.includes('strong_ja_remember_softbreaks'), !mditAttrs)
+        for (const name of ['strong_ja_guard_inline_attrs', 'strong_ja_restore_inline_attrs']) {
           assert.strictEqual(installed.filter(n => n === name).length, mditAttrs ? 1 : 0)
         }
         const restore = installed.indexOf('strong_ja_restore_softbreaks')

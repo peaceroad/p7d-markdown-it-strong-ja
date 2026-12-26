@@ -56,6 +56,8 @@ const proseCorpus = [
   '日本語で書いた文章です。内容の一部にカタカナや English が含まれています。普通の日本語の段落です。\n続きの文章もあります。\n\n'.repeat(160)
 ]
 
+const denseCorpus = ['é**[東京](u)** '.repeat(640)]
+
 const scanCorpus = [
   `
 日本語です。* Japanese food culture* です。** Japanese food culture** です。
@@ -66,12 +68,13 @@ const scanCorpus = [
 ]
 
 const getCorpus = (name) => {
+  if (name === 'dense') return denseCorpus
   if (name === 'prose') return proseCorpus
   if (name === 'normal') return normalCorpus
   if (name === 'malformed') return malformedCorpus
   if (name === 'noop') return noopCorpus
   if (name === 'scan') return scanCorpus
-  if (name === 'all') return [...noopCorpus, ...proseCorpus, ...normalCorpus, ...malformedCorpus, ...scanCorpus]
+  if (name === 'all') return [...noopCorpus, ...proseCorpus, ...denseCorpus, ...normalCorpus, ...malformedCorpus, ...scanCorpus]
   throw new Error(`Unknown corpus: ${name}`)
 }
 

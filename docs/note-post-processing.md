@@ -23,6 +23,7 @@
 - Runtime skips:
   - `mode: compatible`
   - `postprocess: false`
+  - either inline `emphasis` rule is disabled
 
 ### 2.2 Inline Pre-Scan And Facts
 
@@ -31,10 +32,11 @@ For each candidate `inline` token, postprocess now builds one lightweight facts 
 Initial pre-scan captures:
 
 - marker presence (`*`) in inline content before touching children
-- bracket context (`[` or `]`) from inline content, then confirmed on children when needed
+- a literal `[` in text before looking up reference definitions, plus bracket context from inline content for code and reference candidates
+- adjacent asterisk `em_open` tokens and an asterisk `em_close` just before `link_close`, ignoring empty text when looking for candidates
 - link pair presence (`link_open` + `link_close`)
 - literal `**` in text tokens, required to promote a link or inline code to strong emphasis
-- existing emphasis presence (`em/strong`) before any repair stage
+- existing asterisk emphasis and other emphasis, including underscore wrappers, tracked separately
 - asterisk-wrapper balance risk for sanitize gating
 - Japanese context only when mode is `japanese-boundary` / `japanese-boundary-guard`
 
@@ -47,7 +49,13 @@ The following per-inline data is computed on demand.
 - broken-ref helper fallback caches when stage hooks are not present
 - earliest changed index for suffix-only `level` rebuild
 
-The link promotion pass keeps the original link pairs in a local map. Each edit preserves the link tokens and shifts every unvisited link by the same amount. The pass subtracts the total change in array length from the current opening index to look up the original pair, then adds it to the closing index. Each edit still invalidates shared caches for later repair stages.
+For code promotion, `hasCodePromotionContext` checks the text outside code spans and resolved link labels. It runs once for candidate inlines containing both code and literal `**`. Japanese modes require Japanese prose in this text. The pass skips link labels as a unit and leaves code candidates alone when the remaining text contains unresolved square brackets. When the inline already contains asterisk emphasis, only an immediately enclosed code span can qualify.
+
+The promotion pass reads link pairs at their original indexes. A link advances the cursor to its closing token and code uses a single token. Both paths buffer the changed interval from the first accepted match. If two spans share a text token, only its unconsumed tail can open the next span. A rejected match leaves the tail intact. The pass moves the untouched suffix at most once, writes the interval back into the original children array and invalidates the derived caches once. Existing links, code tokens, maps and metadata survive the write.
+
+For example, `é**[東京](u)** ` repeated 640 times in a single paragraph now takes 3,840 indexed writes to the children array during the postprocess rule. Run `node test/post-processing-noop.test.js` for deterministic access checks or `npm run bench:isolated -- --corpus prose,dense` to measure rendering time separately.
+
+A leading asterisk inside a link can move an emphasis boundary only if both spans contain complete wrapper pairs. Breaks and raw inline HTML stop the move. `fixLeadingAsteriskEm` and `fixTrailingStrong` buffer disjoint changes. Both share `writeExpandedRange` with promotion so the suffix moves at most once per stage. `fixEmOuterStrongSequence` compacts the array in place as it removes inner openers. The other emphasis fixers check the markup of every affected wrapper. The trailing repair requires the contiguous nested-emphasis pattern. Parsing and pairing of references always stay with markdown-it.
 
 ### 2.3 Broken-Ref Repair Pass (Token-Only)
 
@@ -58,10 +66,11 @@ Module:
 Main helpers:
 
 - `runBrokenRefRepairs`
-- `runBrokenRefRepairPass`
-- `runBrokenRefCandidateRewrite`
+- `findBrokenRefStart`
+- `scanBrokenRefCandidates`
 - `expandSegmentEndForWrapperBalance`
-- `shouldAttemptBrokenRefRewrite`
+- `buildBrokenRefWrapperRangeSignals`
+- `resolveBrokenRefCandidateGuardFlow`
 - `applyBrokenRefTokenOnlyFastPath`
 
 Flow:
@@ -72,9 +81,11 @@ Flow:
 4. apply ordered token-only fast paths (single-pass signature + dispatch)
 5. if no fast path matches, keep range unchanged (fail-closed)
 
-`expandSegmentEndForWrapperBalance(...)` now tracks only asterisk `strong/em` depth with fixed counters, which is both cheaper and closer to the actual broken-ref responsibility than a generic wrapper map. Direct helper fallback paths also memoize link-close maps and wrapper-prefix stats per pass, so exported repair helpers do not regress when called outside the orchestrator facts flow. Broken-ref passes now seed their signal flags from already-known inline facts and keep the `link_open` candidate branch in a dedicated helper, which reduces no-op checks in the common orchestrator path while keeping the runner shape narrow. When repeated repair passes finish on an early repair exit, the runner re-summarizes current token-level bracket/emphasis/link-close facts before returning so later stages do not depend on partial scan state.
+When all opening brackets belong to resolved links, there is no literal `[` in text and no repair pass to run. Otherwise, `findBrokenRefStart` looks for the first text token ending in an unresolved bracket span. Each pass can start there because neither rewrite edits the preceding tokens. The first repair pass runs immediately. Only a successful repair triggers a count of remaining candidates. `scanBrokenRefCandidates` uses the same traversal and guard for both tasks. Counting does not dispatch edits or increment repair metrics. Each repair pass stops at the first edit and invalidates derived caches. The runner fills in missing signals once from the final token stream. Repeated edits can still require several scans of the candidate range.
 
-Wrapper-prefix stats are now materialized only for close-only candidate ranges that may depend on wrapper depth before the candidate. Candidates whose range already contains an opener, or has no close-only signal, stay on the range-local signal path and avoid allocating whole-inline prefix arrays.
+`expandSegmentEndForWrapperBalance` tracks the depth of asterisk emphasis. `buildBrokenRefWrapperRangeSignals` checks text markers, ambiguous content and wrapper counts in one pass. Both supported patterns require a parsed asterisk strong token. Literal runs alone cannot qualify. A closing token without a matching opener of its kind in the range may belong to an enclosing span. Only then does the guard need prefix depths. The direct helper caches link pairs and depths locally when no hooks are available.
+
+The two rewrites shift slots or remove a short prefix of the matched range. The nested emphasis repair in `fixEmOuterStrongSequence` also reuses existing slots. None of these paths spreads a variable-length token array into a function call, which can exceed the engine's argument limit on a long link label.
 
 Current broken-ref fast paths:
 
@@ -91,7 +102,7 @@ Main helpers:
 
 The scan tracks strong depth and remembers a `link_close` encountered at depth zero. A new strong boundary cancels that candidate. The first nonempty text after the link qualifies only if the next token is `strong_close`. This condition is common to both repairs and avoids scanning the rest of a balanced paragraph from every link.
 
-`tryRepairTailCandidate` checks the language and emphasis signals before applying either repair. The fixed pattern replaces only its 15 input tokens. Unrecognized tails stay unchanged.
+When the pre-scan found balanced asterisk wrappers and no other emphasis, the scan can be skipped unless a previous stage edited the wrappers. `tryRepairTailCandidate` checks the closing marker and Japanese context before dispatch. The fixed pattern replaces its 15 input tokens. The fallback converts a dangling asterisk strong close to text.
 
 ### 2.5 Stage runner and token levels
 
@@ -100,6 +111,8 @@ The scan tracks strong depth and remembers a `link_close` encountered at depth z
 1. Activate emphasis around links or inline code with `tryActivateInlineEmphasis`.
 2. Repair known broken emphasis patterns near existing links with `runInlineBrokenRefRepairStage`.
 3. Adjust and balance emphasis with `runInlineEmphasisRepairStage`.
+
+Promotion alone creates balanced pairs. When there were no earlier emphasis tokens of any kind and the broken-ref stage made no edits, the runner skips stage 3 and records `emphasisSanitize.skipped-balanced`. Existing underscore wrappers still require the full check after promotion.
 
 After an edit, `rebuildInlineLevelsFrom` starts at the first changed token, or at zero when the index is unknown. Matching opening and closing tokens have the same level. A preceding close already has the level of the next sibling. This convention lets downstream rules such as `linkify` skip existing link contents correctly.
 
@@ -146,6 +159,7 @@ Effect:
   - locks representative active fast-path hits via metrics
   - broken-ref: `strong-around-link`, `leading-close-then-inner-strong-before-link`
   - tail: `tail-pattern`, `tail-dangling-strong-close`
+  - exercises both link repairs with a 150,000-token label
   - fixture source: `test/post-processing/fastpath-cases.txt`
 - `test/post-processing-fastpath-roster.test.js`
   - locks active broken-ref fast-path roster against fixture-backed keys
@@ -161,10 +175,11 @@ Effect:
   - fixture source: `test/post-processing/flow-cases.txt`
 - `test/post-processing-broken-ref-helper.test.js`
   - locks direct helper parity between orchestrator-style hooks and fallback cache paths
+  - checks lazy prefix depths, ambiguous candidates and repair counts across multiple passes
 - `test/post-processing-emphasis-helper.test.js`
   - locks direct token-contract behavior for:
     - `fixTrailingStrong`
-    - `fixEmOuterStrongSequence`
+    - `fixEmOuterStrongSequence`, including 150,000 empty text tokens
     - `fixLeadingAsteriskEm`
     - `sanitizeEmStrongBalance`
     - `scanInlinePostprocessSignals` asterisk-wrapper balance signal
@@ -184,8 +199,9 @@ Effect:
 - `test/post-processing-noop.test.js`
   - heavy malformed/no-op corpus
   - asserts HTML parity with `postprocess:false`
-  - counts indexed reads during postprocess for a balanced paragraph containing 200 links
+  - checks that balanced examples with 200 links, resolved references or separate emphasis spans take a single pre-scan
   - checks the last link’s identity, metadata, wrapper maps and number of inspections when promoting 160 adjacent links
+  - bounds indexed writes for dense link and code promotion, repeated emphasis repairs inside links and both nested emphasis fixes
   - fixtures: `test/post-processing/noop-heavy-cases.txt`
 - `test/post-processing-link-helper.test.js`
   - checks pairing, original labels, token identity, maps and the shared link/image expansion limit
@@ -215,7 +231,11 @@ Effect:
 
 - Unknown malformed shapes are intentionally left as literals (fail-closed).
 - Map propagation remains range-level; per-token source precision is not guaranteed after repair.
-- `markdown-it-attrs` compatibility is dependency-parity first. In `markdown-it-attrs` 5.x, inputs such as `- e {.li-style}\n*{.ul-style}*` attach `{.li-style}` to the hidden `paragraph_open` of a tight list and leave `{.ul-style}` as literal text inside `<em>`. strong-ja does not reinterpret attrs placement locally; tests should lock parity with `markdown-it-attrs` rather than invent a different attrs contract.
+- Block attributes belong to the active attrs plugin. For `本文\n{.x} text }`, upstream `markdown-it-attrs` 5.0.1 consumes the second line. `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 leaves it visible. Both accept the list ID in `1. 項目\n\n{#steps start=8}`. strong-ja preserves trailing spaces and tabs.
+- With `mditAttrs` enabled outside `compatible`, the inline guard runs only for an active `curly_attributes` rule and a lone inline token ending in a soft break followed by candidate text. A temporary empty text token prevents upstream from looking for a missing block. Cleanup removes only that same object if it is still empty. Recheck both `parseInline` and `renderInline` with an error handler when upgrading upstream. The fork already handles this case on its own.
+- CJK controls soft break removal and punctuation spacing even in paragraphs with emphasis. markdown-it renders the remaining soft breaks according to `breaks`.
+- With `mditAttrs: false` outside `compatible` mode, strong-ja records soft break tokens before CJK runs and restores only those removed before a line starting with `{` after Japanese text. This also works when CJK runs before `text_join`. Hard breaks and decoded character references never enter the restoration pass.
+- Keep `text_join` after postprocessing to preserve escape information. If it runs earlier, escaped stars around a link can look like a literal pair of `**` markers.
 - `markdown-it` 15 keeps the code-point-aware astral delimiter behavior introduced in 14.2, and that behavior is preserved in `compatible` mode. Japanese modes add code-point-aware CJK context detection for astral Han (for example `*𠀋?*abc*` -> `<em>𠀋?</em>abc*`) but do not treat emoji/symbol-only English contexts as Japanese context (for example `*😀?*abc*` stays markdown-it-like).
 
 ## 6. Maintenance Rules
@@ -309,11 +329,10 @@ Done when:
 - Preserve exact output by running full regression before/after each small refactor.
 - Prefer structure-only refactors (no behavior changes) in separate commits.
 - Progress:
-  - extracted low-confidence range gate (`isLowConfidenceBrokenRefRange`)
-  - consolidated low-confidence wrapper/risk scans into one helper (`buildBrokenRefWrapperRangeSignals`) reused across leading-close / preexisting-close-only / wrapper-imbalance checks
-  - removed redundant wrapper-imbalance pass (`getAsteriskWrapperRangeInfo`) by reusing wrapper signals in `shouldAttemptBrokenRefRewrite`
-  - merged risk+wrapper guard signals into single-pass `buildBrokenRefWrapperRangeSignals(..., firstTextOffset)` and removed redundant range helpers
-- extracted broken-ref single-pass helper (`runBrokenRefRepairPass`)
+  - consolidated wrapper counts, imbalance and ambiguous input checks in `buildBrokenRefWrapperRangeSignals`
+  - removed the redundant count of literal strong runs once both active paths required a parsed strong token
+  - shared `scanBrokenRefCandidates` between repair passes and the remaining budget calculation
+- combined the initial repair and follow-up passes in one bounded loop in `runBrokenRefRepairs`
 - extracted inline pre-scan helper (`scanInlinePostprocessSignals`)
 - sanitizer now runs only when pre-scan or earlier repair indicates possible asterisk-wrapper imbalance
 - broken-ref repairs now use a hybrid loop:
@@ -324,7 +343,6 @@ Done when:
 - extracted repair loop helper (`runBrokenRefRepairs`)
 - extracted per-inline orchestrator (`processInlinePostprocessToken`)
 - separated forward candidate detection in `fixTailAfterLinkStrongClose` from edits in `tryRepairTailCandidate`
-- flattened broken-ref rewrite decision into a single helper (`shouldAttemptBrokenRefRewrite`) for lower call depth
 - moved broken-ref repair-budget precondition to inline orchestrator and delayed `scanState` allocation to repair-needed cases only
 - all postprocess and full regression suites remain green
 

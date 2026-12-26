@@ -22,7 +22,7 @@ const runs = Number(readArg('--runs', '5'))
 const includeOff = hasFlag('--include-off')
 
 const corpusNames = corpusArg === 'all'
-  ? ['noop', 'prose', 'normal', 'malformed', 'scan']
+  ? ['noop', 'prose', 'dense', 'normal', 'malformed', 'scan']
   : corpusArg.split(',').map((name) => name.trim()).filter(Boolean)
 
 const pluginCases = [

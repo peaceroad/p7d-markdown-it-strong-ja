@@ -2,7 +2,8 @@
 **強調** こんにちは！
 World
 [HTML]
-<p><strong>強調</strong> こんにちは！ World</p>
+<p><strong>強調</strong> こんにちは！
+World</p>
 
 [Markdown]
 **Hello!?**

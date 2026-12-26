@@ -11,7 +11,6 @@ const MODE_FLAG_JAPANESE_ANY = MODE_FLAG_JAPANESE_BASE | MODE_FLAG_JAPANESE_PLUS
 const HAS_OWN = Object.prototype.hasOwnProperty
 const REG_CJK_BREAKS_RULE_NAME = /(^|[_-])cjk_breaks([_-]|$)/
 const REG_JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]/u
-const REG_ATTRS = /{[^{}\n!@#%^&*()]+?}$/
 const CHAR_REPLACEMENT = 0xFFFD
 
 const isHighSurrogate = (code) => code >= 0xD800 && code <= 0xDBFF
@@ -43,32 +42,15 @@ const codePointBeforeSafe = (src, index, fallback = 0) => {
   return CHAR_REPLACEMENT
 }
 
-const codePointStartBefore = (src, index) => {
-  if (typeof src !== 'string' || index <= 0 || index > src.length) return -1
-  const lastIdx = index - 1
-  const last = src.charCodeAt(lastIdx)
-  if (isLowSurrogate(last) && lastIdx - 1 >= 0 && isHighSurrogate(src.charCodeAt(lastIdx - 1))) {
-    return lastIdx - 1
-  }
-  return lastIdx
-}
-
 const codePointSize = (code) => code > 0xFFFF ? 2 : 1
 
 const isAstralJapaneseCode = (code) => {
-  return (code >= 0x1AFF0 && code <= 0x1AFFF) || // Kana Extended-B
-    (code >= 0x1B000 && code <= 0x1B0FF) || // Kana Supplement
-    (code >= 0x1B100 && code <= 0x1B12F) || // Kana Extended-A
-    (code >= 0x1B130 && code <= 0x1B16F) || // Small Kana Extension
+  // Contiguous blocks share one check. Keep the gaps between extensions.
+  return (code >= 0x1AFF0 && code <= 0x1B16F) || // Kana extensions and supplement
     (code >= 0x20000 && code <= 0x2A6DF) || // CJK Unified Ideographs Extension B
-    (code >= 0x2A700 && code <= 0x2B73F) || // Extension C
-    (code >= 0x2B740 && code <= 0x2B81F) || // Extension D
-    (code >= 0x2B820 && code <= 0x2CEAF) || // Extension E
-    (code >= 0x2CEB0 && code <= 0x2EBEF) || // Extension F
-    (code >= 0x2EBF0 && code <= 0x2EE5F) || // Extension I
+    (code >= 0x2A700 && code <= 0x2EE5F) || // Extensions C–F and I
     (code >= 0x2F800 && code <= 0x2FA1F) || // CJK Compatibility Ideographs Supplement
-    (code >= 0x30000 && code <= 0x3134F) || // Extension G
-    (code >= 0x31350 && code <= 0x323AF) // Extension H
+    (code >= 0x30000 && code <= 0x323AF) // Extensions G and H
 }
 
 const isJapaneseChar = (ch) => {
@@ -76,14 +58,11 @@ const isJapaneseChar = (ch) => {
   const code = typeof ch === 'string' ? ch.codePointAt(0) : ch
   if (!Number.isFinite(code)) return false
   if (code < 128) return false
-  if (code >= 0x3040 && code <= 0x309F) return true
-  if (code >= 0x30A0 && code <= 0x30FF) return true
-  // Han + CJK punctuation/fullwidth ranges are common hot-path hits.
-  // Keep these as cheap numeric checks before the fallback regex.
+  // Check the common ranges before falling back to the Unicode regex.
+  if (code >= 0x3000 && code <= 0x30FF) return true // CJK punctuation, hiragana and katakana
   if (code >= 0x3400 && code <= 0x4DBF) return true
   if (code >= 0x4E00 && code <= 0x9FFF) return true
   if (code >= 0xF900 && code <= 0xFAFF) return true
-  if (code >= 0x3000 && code <= 0x303F) return true
   if (code >= 0xFF00 && code <= 0xFFEF) return true
   if (code > 0x10FFFF) return false
   if (code >= 0x10000 && isAstralJapaneseCode(code)) return true
@@ -193,27 +172,15 @@ const bumpPostprocessMetric = (metrics, bucket, key, delta = 1) => {
   table[key] = (table[key] || 0) + delta
 }
 
-function normalizeCoreRulesBeforePostprocess(value) {
-  if (!value) return []
-  const list = Array.isArray(value) ? value : [value]
-  const normalized = []
-  const seen = new Set()
-  for (let idx = 0; idx < list.length; idx++) {
-    const raw = list[idx]
-    if (typeof raw !== 'string') continue
-    const trimmed = raw.trim()
-    if (!trimmed || seen.has(trimmed)) continue
-    seen.add(trimmed)
-    normalized.push(trimmed)
-  }
-  return normalized
-}
-
 function ensureCoreRuleOrder(md, value, targetRuleName) {
-  const ruleNames = normalizeCoreRulesBeforePostprocess(value)
-  for (let idx = 0; idx < ruleNames.length; idx++) {
-    moveRuleBefore(md.core.ruler, ruleNames[idx], targetRuleName)
+  if (!value || (Array.isArray(value) && !value.length)) return
+  const names = new Set()
+  for (const raw of Array.isArray(value) ? value : [value]) {
+    if (typeof raw !== 'string') continue
+    const name = raw.trim()
+    if (name) names.add(name)
   }
+  for (const name of names) moveRuleBefore(md.core.ruler, name, targetRuleName)
 }
 
 function moveRuleBefore(ruler, ruleName, beforeName) {
@@ -227,7 +194,7 @@ function moveRuleBefore(ruler, ruleName, beforeName) {
     if (fromIdx !== -1 && beforeIdx !== -1) break
   }
   // Ensure ruleName is before beforeName; keep existing order if already earlier.
-  if (fromIdx === -1 || beforeIdx === -1 || fromIdx < beforeIdx) return
+  if (fromIdx === -1 || beforeIdx === -1 || fromIdx <= beforeIdx) return
 
   const rule = rules.splice(fromIdx, 1)[0]
   rules.splice(beforeIdx, 0, rule)
@@ -255,10 +222,8 @@ function moveRuleAfter(ruler, ruleName, afterName) {
 export {
   CHAR_ASTERISK,
   CHAR_NEWLINE,
-  REG_ATTRS,
   codePointAtSafe,
   codePointBeforeSafe,
-  codePointStartBefore,
   codePointSize,
   isJapaneseChar,
   isAsciiWordCode,

@@ -1,10 +1,11 @@
-import { Token } from './markdown-it-runtime.js'
+import { Token, cloneTextToken } from './markdown-it-runtime.js'
 import {
   CHAR_ASTERISK,
+  cloneMap,
   CHAR_NEWLINE,
   codePointAtSafe,
   codePointBeforeSafe,
-  codePointStartBefore,
+  codePointSize,
   isJapaneseChar,
   isAsciiWordCode,
   isSoftSpaceCode,
@@ -248,6 +249,44 @@ const canRelaxSoftSpace = (src, start, step, max, guardAscii) => {
   return wrappers > 0
 }
 
+// Track only actual delimiter runs, in the current markdown-it scope. A
+// link label has its own list and code spans and escapes create no runs.
+// Once both boundaries of a space-separated span are known, undo only
+// our extra closing direction before markdown-it balances the pairs.
+const spaceOpeners = new WeakMap()
+const preserveSpaceBoundedSpan = (state, start, end, base) => {
+  const list = state.delimiters
+  if (!list || state.pos !== start) return false
+  if (base.can_open && start > 0 && isSoftSpaceCode(state.src.charCodeAt(start - 1))) {
+    let stack = spaceOpeners.get(list)
+    if (!stack) spaceOpeners.set(list, stack = [])
+    stack.push({ index: list.length, count: base.length })
+    return false
+  }
+  if (!base.can_close) return false
+  const stack = spaceOpeners.get(list)
+  const open = stack?.at(-1)
+  if (!open || open.count !== base.length) return false
+  stack.pop()
+  // An inner closer may touch Japanese punctuation, prose or a line break.
+  // At the end of the scope there is no outer closer left to protect.
+  if (end >= state.posMax) return false
+  // A two-way closer can also start a new word. Only protect that
+  // ambiguous case immediately inside a definite outer opener.
+  if (base.can_open) {
+    const parent = list[open.index - 1]
+    if (!parent?.open || parent.close) return false
+  }
+  for (let i = open.index; i < open.index + open.count; i++) {
+    const delimiter = list[i]
+    if (delimiter?.marker !== CHAR_ASTERISK || delimiter.length !== open.count || !delimiter.open) return false
+  }
+  for (let i = open.index; i < open.index + open.count; i++) list[i].close = false
+  // Only bypass the relaxation of an actual trailing space. For other
+  // neighbors keep Japanese quote and sentence-boundary handling active.
+  return isSoftSpaceCode(state.src.charCodeAt(end))
+}
+
 const isMarkdownStructuralOpenWrapper = (code) => {
   return code === 0x28 || // (
     code === 0x5B || // [
@@ -281,8 +320,9 @@ const hasJapaneseBeforeClosingWrapper = (src, end) => {
 
 const scanPrevSingleStarContextFlags = (src, start) => {
   let hasJapaneseBetween = false
-  for (let i = codePointStartBefore(src, start); i >= 0; i = codePointStartBefore(src, i)) {
-    const code = codePointAtSafe(src, i)
+  for (let i = start; i > 0;) {
+    const code = codePointBeforeSafe(src, i)
+    i -= codePointSize(code)
     if (code === CHAR_NEWLINE) break
     if (isSentenceBoundaryStop(code) && i < start - 1) break
     if (code !== CHAR_ASTERISK) {
@@ -290,9 +330,7 @@ const scanPrevSingleStarContextFlags = (src, start) => {
       continue
     }
     if (isEscapedMarkerAt(src, i)) continue
-    const prevCode = codePointBeforeSafe(src, i, 0)
-    const nextCode = codePointAtSafe(src, i + 1, 0)
-    if (prevCode === CHAR_ASTERISK || nextCode === CHAR_ASTERISK) continue
+    if (src.charCodeAt(i - 1) === CHAR_ASTERISK || src.charCodeAt(i + 1) === CHAR_ASTERISK) continue
     return hasJapaneseBetween ? PREV_STAR_HAS_OPENER | PREV_STAR_HAS_JP_BETWEEN : PREV_STAR_HAS_OPENER
   }
   return 0
@@ -303,80 +341,52 @@ const ensurePrevStarFlags = (src, start, prevStarFlags) => {
   return scanPrevSingleStarContextFlags(src, start)
 }
 
-// A trailing ** repair requires nested em and no intervening strong.
-const findOuterEmForTrailingStrong = (tokens, closeIdx) => {
-  let depth = 1
-  let nested = false
-  for (let i = closeIdx - 1; i >= 0; i--) {
-    const type = tokens[i]?.type
-    if (type === 'strong_open' || type === 'strong_close') return -1
-    if (type === 'em_close') {
-      depth++
-      nested = true
-    } else if (type === 'em_open' && --depth === 0) {
-      return nested ? i : -1
-    }
-  }
-  return -1
+// Both emphasis moves below use disjoint spans. Buffer the gaps once and
+// report the output index even when an earlier split added a text token.
+const beginEmphasisEdit = (tokens, edit, from, end, onChangeStart) => {
+  edit ??= { start: from, end: from, output: [] }
+  for (let i = edit.end; i < from; i++) edit.output.push(tokens[i])
+  if (onChangeStart) onChangeStart(edit.start + edit.output.length)
+  edit.end = end
+  return edit
 }
 
+// Only the contiguous **left*middle*right** shape justifies moving the
+// inner pair. A nested span elsewhere does not explain a later literal **.
 const fixTrailingStrong = (tokens, onChangeStart = null) => {
-  let changed = false
-  for (let i = 1; i < tokens.length; i++) {
+  let edit
+  for (let i = 6; i < tokens.length; i++) {
     const token = tokens[i]
-    if (!token || token.type !== 'text' || !token.content) continue
-    const closeIdx = i - 1
-    if (tokens[closeIdx]?.type !== 'em_close') continue
+    if (token?.type !== 'text' || !token.content || tokens[i - 1]?.type !== 'em_close') continue
     const starIdx = token.content.indexOf('**')
-    if (starIdx <= 0) continue
-    const openIdx = findOuterEmForTrailingStrong(tokens, closeIdx)
-    if (openIdx === -1) continue
+    if (starIdx <= 0 || /\s/.test(token.content[starIdx - 1]) || token.content[starIdx + 2] === '*') continue
+    const outer = tokens[i - 6]
+    const inner = tokens[i - 5]
+    const innerClose = tokens[i - 3]
+    const close = tokens[i - 1]
+    if (outer?.type !== 'em_open' || inner?.type !== 'em_open' ||
+        tokens[i - 4]?.type !== 'text' || innerClose?.type !== 'em_close' ||
+        tokens[i - 2]?.type !== 'text' || outer.markup !== '*' ||
+        inner.markup !== '*' || innerClose.markup !== '*' || close.markup !== '*') continue
 
-    const innerOpenIdx = openIdx + 1
-    if (closeIdx === innerOpenIdx + 4 &&
-        tokens[innerOpenIdx]?.type === 'em_open' &&
-        tokens[innerOpenIdx + 1]?.type === 'text' &&
-        tokens[innerOpenIdx + 2]?.type === 'em_close' &&
-        tokens[innerOpenIdx + 3]?.type === 'text') {
-      const movedOpen = new Token('em_open', 'em', 1)
-      movedOpen.markup = '*'
-      const movedClose = new Token('em_close', 'em', -1)
-      movedClose.markup = '*'
-      const innerReplacement = [
-        tokens[innerOpenIdx + 1],
-        movedOpen,
-        tokens[innerOpenIdx + 3],
-        movedClose
-      ]
-      tokens.splice(innerOpenIdx, 4, ...innerReplacement)
-    }
-
-    const before = token.content.slice(0, starIdx)
+    edit = beginEmphasisEdit(tokens, edit, i - 6, i + 1, onChangeStart)
+    outer.type = 'strong_open'
+    outer.tag = 'strong'
+    outer.markup = '**'
+    close.type = 'strong_close'
+    close.tag = 'strong'
+    close.markup = '**'
+    close.map = cloneMap(token.map) || close.map
     const after = token.content.slice(starIdx + 2)
-
-    if (onChangeStart) onChangeStart(openIdx)
-
-    const openToken = tokens[openIdx]
-    if (!openToken) continue
-    openToken.type = 'strong_open'
-    openToken.tag = 'strong'
-    openToken.markup = '**'
-    openToken.nesting = 1
-
-    const strongClose = new Token('strong_close', 'strong', -1)
-    strongClose.markup = '**'
-    token.content = before
-    const trailingReplacement = [token, strongClose]
-    if (after) {
-      const tail = new Token('text', '', 0)
-      tail.content = after
-      trailingReplacement.push(tail)
-    }
-    tokens.splice(closeIdx, 2, ...trailingReplacement)
-    i = closeIdx + trailingReplacement.length - 1
-    changed = true
+    token.content = token.content.slice(0, starIdx)
+    edit.output.push(outer, tokens[i - 4], inner, tokens[i - 2], innerClose, token, close)
+    if (after) edit.output.push(cloneTextToken(token, after))
+    // The next seven-token match can only start after this closing strong.
+    i += 6
   }
-  return changed
+  if (!edit) return false
+  writeExpandedRange(tokens, edit.start, edit.end, edit.output)
+  return true
 }
 
 // Empty text tokens don't interrupt the pattern, but must survive the rewrite.
@@ -388,7 +398,8 @@ const wrapperAfterText = (tokens, from, type) => {
 }
 
 function fixEmOuterStrongSequence(tokens, onChangeStart = null) {
-  let changed = false
+  let removed = 0
+  let pending = 0
   let i = 0
   while (i < tokens.length) {
     const outerOpen = nextNonEmptyIndex(tokens, i)
@@ -404,44 +415,59 @@ function fixEmOuterStrongSequence(tokens, onChangeStart = null) {
     const outerClose = wrapperAfterText(tokens, innerClose + 1, 'em_close')
     if (outerClose === -1) continue
     const strongStart = wrapperAfterText(tokens, outerClose + 1, 'strong_open')
-    if (strongStart === -1) continue
+    if (strongStart === -1 || outer.markup !== '*' || tokens[innerOpen].markup !== '*' ||
+        tokens[innerClose].markup !== '*' || tokens[outerClose].markup !== '*' ||
+        tokens[strongStart].markup !== '**') continue
 
-    if (onChangeStart) onChangeStart(outerOpen)
+    if (onChangeStart) onChangeStart(outerOpen - removed)
     outer.type = 'strong_open'
     outer.tag = 'strong'
     outer.markup = '**'
     outer.nesting = 1
 
-    const emOpen = new Token('em_open', 'em', 1)
-    emOpen.markup = '*'
-    const emClose = new Token('em_close', 'em', -1)
-    emClose.markup = '*'
-    const strongClose = new Token('strong_close', 'strong', -1)
+    const emOpen = tokens[innerOpen]
+    const emClose = tokens[innerClose]
+    const strongClose = tokens[outerClose]
+    strongClose.type = 'strong_close'
+    strongClose.tag = 'strong'
     strongClose.markup = '**'
+    strongClose.map = cloneMap(tokens[strongStart].map) || strongClose.map
 
-    const replacement = [
-      ...tokens.slice(innerOpen + 1, innerClose),
-      emOpen,
-      ...tokens.slice(innerClose + 1, outerClose),
-      emClose,
-      ...tokens.slice(outerClose + 1, strongStart),
-      strongClose
-    ]
-    tokens.splice(innerOpen, strongStart - innerOpen + 1, ...replacement)
-
-    changed = true
-    i = innerOpen + replacement.length
+    // Each match removes one slot. Close the preceding gap before this
+    // opener, keeping unvisited token indexes intact until the next match.
+    if (removed) tokens.copyWithin(pending - removed, pending, innerOpen)
+    pending = innerOpen + 1
+    removed++
+    tokens[innerClose] = emOpen
+    tokens[outerClose] = emClose
+    tokens[strongStart] = strongClose
+    i = strongStart + 1
   }
-  return changed
+  if (!removed) return false
+  tokens.copyWithin(pending - removed, pending)
+  tokens.length -= removed
+  return true
 }
 
-const shiftEmWithLeadingStar = (
-  tokens,
-  rangeStart,
-  closeIdx,
-  isWhiteSpace,
-  onChangeStart = null
-) => {
+// Check both the new span and the span being unwrapped before touching either.
+// Levels may be stale after earlier repairs, so match the live wrapper pairs.
+const isClosedLinkSpan = (tokens, from, to) => {
+  const stack = []
+  for (let i = from; i < to; i++) {
+    const t = tokens[i]
+    if (!t || t.type === 'softbreak' || t.type === 'hardbreak' || t.type === 'html_inline' ||
+        t.type === 'link_open' || t.type === 'link_close' || t.content?.includes('\n')) return false
+    if (t.nesting > 0) stack.push(t)
+    if (t.nesting < 0) {
+      const open = stack.pop()
+      if (!open || open.tag !== t.tag || !open.type.endsWith('_open') ||
+          open.type.slice(0, -5) + '_close' !== t.type) return false
+    }
+  }
+  return stack.length === 0
+}
+
+const matchEmWithLeadingStar = (tokens, rangeStart, closeIdx, isWhiteSpace) => {
   // A preceding em_close means the span is nested. Never search before the link.
   let openIdx = closeIdx - 1
   for (; openIdx >= rangeStart; openIdx--) {
@@ -449,10 +475,8 @@ const shiftEmWithLeadingStar = (
     if (type === 'em_close') return false
     if (type === 'em_open') break
   }
-  if (openIdx < rangeStart) return false
+  if (openIdx < rangeStart || tokens[openIdx].markup !== '*' || tokens[closeIdx].markup !== '*') return false
 
-  let starTokenIdx = -1
-  let starPos = -1
   for (let i = openIdx - 1; i >= rangeStart; i--) {
     const t = tokens[i]
     if (!t || t.type !== 'text' || !t.content) continue
@@ -462,47 +486,55 @@ const shiftEmWithLeadingStar = (
     const nextCode = pos + 1 < t.content.length ? t.content.charCodeAt(pos + 1) : 0
     if (!isWhiteSpace(prevCode)) continue
     if (!nextCode || isWhiteSpace(nextCode) || nextCode === CHAR_ASTERISK) continue
-    starTokenIdx = i
-    starPos = pos
-    break
+    if (t.content.includes('\n', pos + 1) || !isClosedLinkSpan(tokens, i + 1, openIdx) ||
+        !isClosedLinkSpan(tokens, openIdx + 1, closeIdx)) return false
+    return { starTokenIdx: i, starPos: pos, openIdx }
   }
-  if (starTokenIdx === -1) return false
+  return false
+}
 
+// Both promotion and link repair keep or grow the range [start, end).
+// Move the untouched suffix once and preserve the original children array.
+const writeExpandedRange = (tokens, start, end, output) => {
+  const growth = start + output.length - end
+  if (growth > 0) {
+    const length = tokens.length
+    tokens.length = length + growth
+    if (end < length) tokens.copyWithin(end + growth, end, length)
+  }
+  for (let i = 0; i < output.length; i++) tokens[start + i] = output[i]
+}
+
+const appendShiftedEm = (tokens, match, closeIdx, output) => {
+  const { starTokenIdx, starPos, openIdx } = match
   const starToken = tokens[starTokenIdx]
-  const before = starToken.content.slice(0, starPos)
-  const after = starToken.content.slice(starPos + 1)
-  if (onChangeStart) onChangeStart(starTokenIdx)
-
-  const emOpen = new Token('em_open', 'em', 1)
-  emOpen.markup = '*'
-  // The search requires text on both sides of the star, before the original opener.
+  const afterToken = cloneTextToken(starToken, starToken.content.slice(starPos + 1))
   const openToken = tokens[openIdx]
-  const afterToken = new Token('text', '', 0)
-  afterToken.content = after
-  starToken.content = before
-  tokens.splice(starTokenIdx + 1, 0, emOpen, afterToken)
-  closeIdx += 2
+  const closeToken = tokens[closeIdx]
+  const tailMap = closeToken.map
+  // Keep any attributes on the opening token. Rebase the pair on the moved markers.
+  closeToken.map = cloneMap(openToken.map) || closeToken.map
+  openToken.map = cloneMap(starToken.map) || openToken.map
+  starToken.content = starToken.content.slice(0, starPos)
+  output.push(starToken, openToken, afterToken)
+  for (let i = starTokenIdx + 1; i < openIdx; i++) output.push(tokens[i])
+  output.push(closeToken)
+  for (let i = openIdx + 1; i < closeIdx; i++) output.push(tokens[i])
 
-  openToken.type = 'em_close'
-  openToken.tag = 'em'
-  openToken.markup = '*'
-  openToken.nesting = -1
-
-  const previous = tokens[closeIdx - 1]
+  const previous = output[output.length - 1]
   if (previous?.type === 'text') {
     previous.content += '*'
-    tokens.splice(closeIdx, 1)
   } else {
     const tail = new Token('text', '', 0)
     tail.content = '*'
-    tokens[closeIdx] = tail
+    tail.map = cloneMap(tailMap)
+    output.push(tail)
   }
-  return true
 }
 
 const fixLeadingAsteriskEm = (tokens, isWhiteSpace, onChangeStart = null) => {
   if (typeof isWhiteSpace !== 'function') return false
-  let changed = false
+  let edit
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]
     if (!t || t.type !== 'em_close') continue
@@ -510,18 +542,17 @@ const fixLeadingAsteriskEm = (tokens, isWhiteSpace, onChangeStart = null) => {
     if (linkCloseIdx === -1 || tokens[linkCloseIdx].type !== 'link_close') continue
     const linkOpenIdx = findLinkOpen(tokens, linkCloseIdx)
     if (linkOpenIdx === -1) continue
-    if (shiftEmWithLeadingStar(
-      tokens,
-      linkOpenIdx + 1,
-      i,
-      isWhiteSpace,
-      onChangeStart
-    )) {
-      changed = true
-      i = linkCloseIdx
-    }
+    const match = matchEmWithLeadingStar(tokens, linkOpenIdx + 1, i, isWhiteSpace)
+    // A match cannot cross an earlier link boundary. Read at the original
+    // indices and buffer only the interval between the first and last edit.
+    if (!match || (edit && match.starTokenIdx < edit.end)) continue
+    edit = beginEmphasisEdit(tokens, edit, match.starTokenIdx, i + 1, onChangeStart)
+    appendShiftedEm(tokens, match, i, edit.output)
+    i = linkCloseIdx
   }
-  return changed
+  if (!edit) return false
+  writeExpandedRange(tokens, edit.start, edit.end, edit.output)
+  return true
 }
 
 const patchScanDelims = (md) => {
@@ -552,12 +583,13 @@ const patchScanDelims = (md) => {
     const count = base?.length || 1
     const checkDirection = !aggressiveMode && count === 1
     const bothAllowed = base?.can_open && base.can_close
-    if (bothAllowed && !checkDirection) return base
 
     const max = this.posMax
-    const lastChar = codePointBeforeSafe(src, start, 0x20)
     const pos = start + count
-    const nextChar = codePointAtSafe(src, pos, 0x20)
+    if (preserveSpaceBoundedSpan(this, start, pos, base)) return base
+    if (bothAllowed && !checkDirection) return base
+    const lastChar = codePointBeforeSafe(src, start, 0x20)
+    const nextChar = pos < max ? codePointAtSafe(src, pos, 0x20) : 0x20
     // Only wrappers and certain punctuation can force a single star to one side.
     const rightIsOpenWrapper = checkDirection && isWrapperOpenLike(nextChar)
     const leftIsCloseWrapper = checkDirection && isWrapperCloseLike(lastChar)
@@ -651,6 +683,7 @@ const patchScanDelims = (md) => {
 export {
   rebuildInlineLevels,
   rebuildInlineLevelsFrom,
+  writeExpandedRange,
   fixTrailingStrong,
   fixEmOuterStrongSequence,
   fixLeadingAsteriskEm,

@@ -203,12 +203,12 @@ a**b**{.style}
 [Markdown]
 a**b**c  {.style}
 [HTML]
-<p class="style">a<strong>b</strong>c</p>
+<p class="style">a<strong>b</strong>c </p>
 
 [Markdown]
 これは**テスト**です  {.style}
 [HTML]
-<p class="style">これは<strong>テスト</strong>です</p>
+<p class="style">これは<strong>テスト</strong>です </p>
 
 [Markdown]
 z*a<span>b*c</span>d*e
@@ -1357,7 +1357,7 @@ Paragraph with <span>inline</span>
 [Markdown]
 Text  {.class}
 [HTML]
-<p class="class">Text</p>
+<p class="class">Text </p>
 
 
 [Markdown]

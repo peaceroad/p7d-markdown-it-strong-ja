@@ -1,12 +1,4 @@
-import {
-  CHAR_ASTERISK,
-  codePointAtSafe,
-  codePointBeforeSafe,
-  codePointSize,
-  isAsciiWordCode,
-  isJapaneseChar,
-  isSoftSpaceCode
-} from '../token-utils.js'
+import { codePointAtSafe, codePointSize, isJapaneseChar } from '../token-utils.js'
 
 const NON_ASCII = /[^\x00-\x7F]/
 const INLINE_REPAIR_EM_OUTER_STRONG_SEQUENCE = 1 << 0
@@ -15,29 +7,11 @@ const INLINE_REPAIR_LEADING_ASTERISK_EM = 1 << 2
 const INLINE_REPAIR_TRAILING_STRONG = 1 << 3
 const INLINE_REPAIR_BALANCE_SANITIZE = 1 << 4
 
-const hasMarkerChars = (text) => {
-  return !!text && text.indexOf('*') !== -1
-}
+const isEmphasisType = type => type === 'strong_open' || type === 'strong_close' ||
+  type === 'em_open' || type === 'em_close'
 
-const isAsteriskEmphasisToken = (token) => {
-  const type = token?.type
-  if (type !== 'strong_open' && type !== 'strong_close' &&
-      type !== 'em_open' && type !== 'em_close') return false
-  return typeof token.markup !== 'string' || !token.markup.includes('_')
-}
-
-const textTokenHasMarkerChars = (token) => {
-  if (!token || token.type !== 'text' || !token.content) return false
-  const content = token.content
-  if (token.__strongJaMarkerSource === content &&
-      typeof token.__strongJaHasMarkerChars === 'boolean') {
-    return token.__strongJaHasMarkerChars
-  }
-  const hasMarker = hasMarkerChars(content)
-  token.__strongJaMarkerSource = content
-  token.__strongJaHasMarkerChars = hasMarker
-  return hasMarker
-}
+const hasAsteriskMarkup = token => typeof token.markup !== 'string' || !token.markup.includes('_')
+const isAsteriskEmphasisToken = token => isEmphasisType(token?.type) && hasAsteriskMarkup(token)
 
 const tokenHasJapaneseChars = (token) => {
   if (!token || (token.type !== 'text' && token.type !== 'code_inline') ||
@@ -45,24 +19,36 @@ const tokenHasJapaneseChars = (token) => {
     return false
   }
   const content = token.content
-  if (token.__strongJaJapaneseSource === content &&
-      typeof token.__strongJaHasJapaneseChar === 'boolean') {
-    return token.__strongJaHasJapaneseChar
-  }
-  let hasJapanese = false
   // Skip the ASCII prefix without decoding each code point in JavaScript.
   const start = content.charCodeAt(0) < 0x80 ? content.search(NON_ASCII) : 0
   for (let i = start; i >= 0 && i < content.length;) {
     const code = codePointAtSafe(content, i)
-    if (isJapaneseChar(code)) {
-      hasJapanese = true
-      break
-    }
+    if (isJapaneseChar(code)) return true
     i += codePointSize(code)
   }
-  token.__strongJaJapaneseSource = content
-  token.__strongJaHasJapaneseChar = hasJapanese
-  return hasJapanese
+  return false
+}
+
+// The general pre-scan also considers code and link labels. A literal
+// pair around code needs evidence from the surrounding prose instead.
+// Inspect only inlines with code and **, once for all candidates.
+const hasCodePromotionContext = (tokens, facts, isJapaneseMode) => {
+  let hasContext = !isJapaneseMode
+  let linkDepth = 0
+  for (const token of tokens) {
+    if (token?.type === 'link_open') {
+      linkDepth++
+    } else if (token?.type === 'link_close') {
+      if (--linkDepth < 0) return false
+    } else if (!linkDepth && token?.type === 'text' && token.content) {
+      // A resolved link is safe to skip. Keep ambiguous, unresolved
+      // brackets in the text under markdown-it's control.
+      if (facts.hasBracketText && (token.content.includes('[') || token.content.includes(']'))) return false
+      if (!hasContext && tokenHasJapaneseChars(token)) hasContext = true
+      if (hasContext && !facts.hasBracketText && !facts.hasLinkOpen && !facts.hasLinkClose) return true
+    }
+  }
+  return hasContext && linkDepth === 0
 }
 
 const hasJapaneseContextInRange = (tokens, startIdx, endIdx) => {
@@ -72,69 +58,6 @@ const hasJapaneseContextInRange = (tokens, startIdx, endIdx) => {
     if (tokenHasJapaneseChars(token)) return true
   }
   return false
-}
-
-const hasEmphasisSignalInRange = (tokens, startIdx, endIdx) => {
-  if (!tokens || startIdx < 0 || endIdx < startIdx) return false
-  for (let i = startIdx; i <= endIdx && i < tokens.length; i++) {
-    const token = tokens[i]
-    if (!token) continue
-    if (isAsteriskEmphasisToken(token)) return true
-    if (textTokenHasMarkerChars(token)) return true
-  }
-  return false
-}
-
-const isStrongRunSoftSpace = (code) => {
-  return code === 0x0A || isSoftSpaceCode(code)
-}
-
-const isStrongRunTextLike = (code) => {
-  if (!code) return false
-  return isAsciiWordCode(code) || isJapaneseChar(code)
-}
-
-const countDelimiterLikeStrongRuns = (content, from = 0, limit = 0) => {
-  let at = from > 0 ? from : 0
-  const len = content.length
-  let count = 0
-  while (at + 1 < len) {
-    if (content.charCodeAt(at) !== CHAR_ASTERISK ||
-        content.charCodeAt(at + 1) !== CHAR_ASTERISK) {
-      at++
-      continue
-    }
-    const pos = at
-    const prevCode = codePointBeforeSafe(content, pos, 0)
-    const nextPos = pos + 2
-    const nextCode = codePointAtSafe(content, nextPos, 0)
-    const prevSameMarker = prevCode === CHAR_ASTERISK
-    const nextSameMarker = nextCode === CHAR_ASTERISK
-    if (prevSameMarker || nextSameMarker) {
-      at = pos + 2
-      continue
-    }
-    const prevSoft = prevCode !== 0 && isStrongRunSoftSpace(prevCode)
-    const nextSoft = nextCode !== 0 && isStrongRunSoftSpace(nextCode)
-    const prevTextLike = isStrongRunTextLike(prevCode)
-    const nextTextLike = isStrongRunTextLike(nextCode)
-    const hasTextNeighbor = prevTextLike || nextTextLike
-    if (!hasTextNeighbor) {
-      at = pos + 2
-      continue
-    }
-    const atBoundary = prevCode === 0 || nextCode === 0
-    if (!atBoundary && (!prevTextLike || !nextTextLike)) {
-      at = pos + 2
-      continue
-    }
-    if (!prevSoft && !nextSoft) {
-      count++
-      if (limit > 0 && count >= limit) return count
-    }
-    at = pos + 2
-  }
-  return count
 }
 
 const buildAsteriskWrapperPrefixStats = (tokens) => {
@@ -167,264 +90,64 @@ const buildAsteriskWrapperPrefixStats = (tokens) => {
   }
 }
 
-const createBrokenRefWrapperRangeSignals = () => {
-  return {
-    hasLeadingUnmatchedClose: false,
-    hasImbalance: false,
-    hasAsteriskEmphasisToken: false,
-    hasLongStarNoise: false,
-    hasUnderscoreText: false,
-    hasCodeInline: false,
-    hasUnderscoreEmphasisToken: false,
-    hasTextMarker: false,
-    strongRunCount: 0,
-    strongOpenInRange: 0,
-    strongCloseInRange: 0,
-    emOpenInRange: 0,
-    emCloseInRange: 0
-  }
-}
-
-const updateBrokenRefTextRangeSignals = (signals, token, tokenIdx, startIdx, firstTextOffset) => {
-  if (!token || token.type !== 'text' || !token.content) return
-  const content = token.content
-  const scanFrom = tokenIdx === startIdx && firstTextOffset > 0 ? firstTextOffset : 0
-  // Keep this at 0 (instead of firstTextOffset) so historical fail-safe
-  // behavior around noisy leading chains in the first text token stays unchanged.
-  if (!signals.hasLongStarNoise && content.indexOf('***') !== -1) {
-    signals.hasLongStarNoise = true
-  }
-  if (!signals.hasUnderscoreText) {
-    if (scanFrom < content.length && content.indexOf('_', scanFrom) !== -1) {
-      signals.hasUnderscoreText = true
-    }
-  }
-  if (!signals.hasTextMarker) {
-    signals.hasTextMarker = scanFrom === 0
-      ? textTokenHasMarkerChars(token)
-      : content.indexOf('*', scanFrom) !== -1
-  }
-  if (signals.strongRunCount < 2 && scanFrom < content.length) {
-    signals.strongRunCount += countDelimiterLikeStrongRuns(content, scanFrom, 2 - signals.strongRunCount)
-  }
-}
-
-const updateBrokenRefWrapperTokenSignals = (signals, token, isAsteriskEmphasis) => {
-  if (!signals.hasCodeInline && token.type === 'code_inline') {
-    signals.hasCodeInline = true
-  }
-  if (isAsteriskEmphasis) {
-    signals.hasAsteriskEmphasisToken = true
-  }
-  if (!signals.hasUnderscoreEmphasisToken &&
-      (token.type === 'strong_open' ||
-       token.type === 'strong_close' ||
-       token.type === 'em_open' ||
-       token.type === 'em_close') &&
-      (token.markup === '_' || token.markup === '__')) {
-    signals.hasUnderscoreEmphasisToken = true
-  }
-}
-
-const updateBrokenRefWrapperRangeDepthSignals = (signals, token, wrapperState, isAsteriskEmphasis) => {
-  if (!isAsteriskEmphasis) return
-  let depthKey = ''
-  if (token.type === 'strong_open' || token.type === 'strong_close') {
-    depthKey = 'strongDepth'
-  } else if (token.type === 'em_open' || token.type === 'em_close') {
-    depthKey = 'emDepth'
-  } else {
-    return
-  }
-  const isOpen = token.type.endsWith('_open')
-  if (!wrapperState.sawWrapper) {
-    wrapperState.sawWrapper = true
-    if (!isOpen) signals.hasLeadingUnmatchedClose = true
-  }
-  if (isOpen) {
-    wrapperState.sawOpen = true
-    signals.hasLeadingUnmatchedClose = false
-    wrapperState[depthKey]++
-  } else if (wrapperState[depthKey] <= 0) {
-    signals.hasImbalance = true
-  } else {
-    wrapperState[depthKey]--
-  }
-  if (token.type === 'strong_open') signals.strongOpenInRange++
-  else if (token.type === 'strong_close') signals.strongCloseInRange++
-  else if (token.type === 'em_open') signals.emOpenInRange++
-  else if (token.type === 'em_close') signals.emCloseInRange++
-}
-
-const finalizeBrokenRefWrapperRangeSignals = (signals, wrapperState) => {
-  if (!wrapperState.sawWrapper || wrapperState.sawOpen) {
-    signals.hasLeadingUnmatchedClose = false
-  }
-  if (!signals.hasImbalance &&
-      (wrapperState.strongDepth !== 0 || wrapperState.emDepth !== 0)) {
-    signals.hasImbalance = true
-  }
-  return signals
-}
-
+// Both supported rewrites require a parsed asterisk strong token. Literal
+// ** runs alone cannot match either shape. Count opens/closes once, keeping
+// an early unmatched close visible even if a later open evens the totals.
 const buildBrokenRefWrapperRangeSignals = (tokens, startIdx, endIdx, firstTextOffset = 0) => {
-  const signals = createBrokenRefWrapperRangeSignals()
-  if (!tokens || startIdx < 0 || endIdx < startIdx) return signals
-  const wrapperState = { sawWrapper: false, sawOpen: false, strongDepth: 0, emDepth: 0 }
+  let hasTextMarker = false
+  let hasNoise = false
+  let unmatchedClose = false
+  let strongOpen = 0
+  let strongClose = 0
+  let emOpen = 0
+  let emClose = 0
   for (let i = startIdx; i <= endIdx && i < tokens.length; i++) {
     const token = tokens[i]
-    if (!token || !token.type) continue
-    const isAsteriskEmphasis = isAsteriskEmphasisToken(token)
-    updateBrokenRefWrapperTokenSignals(signals, token, isAsteriskEmphasis)
-    updateBrokenRefTextRangeSignals(signals, token, i, startIdx, firstTextOffset)
-    updateBrokenRefWrapperRangeDepthSignals(signals, token, wrapperState, isAsteriskEmphasis)
-  }
-  return finalizeBrokenRefWrapperRangeSignals(signals, wrapperState)
-}
-
-const hasRangeCloseOnlyWrapperSignals = (signals) => {
-  if (!signals) return false
-  return (signals.strongCloseInRange > 0 && signals.strongOpenInRange === 0) ||
-    (signals.emCloseInRange > 0 && signals.emOpenInRange === 0)
-}
-
-const hasPreexistingWrapperCloseOnlyInRange = (tokens, startIdx, endIdx, prefixStats = null, wrapperSignals = null) => {
-  if (!tokens || startIdx <= 0 || endIdx < startIdx) return false
-  const signals = wrapperSignals || buildBrokenRefWrapperRangeSignals(tokens, startIdx, endIdx, 0)
-  if (!hasRangeCloseOnlyWrapperSignals(signals)) return false
-  const needsStrongCloseOnly = signals.strongCloseInRange > 0 && signals.strongOpenInRange === 0
-  const needsEmCloseOnly = signals.emCloseInRange > 0 && signals.emOpenInRange === 0
-
-  let preStrongDepth = 0
-  let preEmDepth = 0
-  const hasPrefix =
-    !!prefixStats &&
-    Array.isArray(prefixStats.strongDepth) &&
-    Array.isArray(prefixStats.emDepth)
-  if (hasPrefix &&
-      startIdx < prefixStats.strongDepth.length &&
-      startIdx < prefixStats.emDepth.length) {
-    if (needsStrongCloseOnly) {
-      preStrongDepth = prefixStats.strongDepth[startIdx] || 0
-      if (preStrongDepth > 0) return true
-    }
-    if (needsEmCloseOnly) {
-      preEmDepth = prefixStats.emDepth[startIdx] || 0
-      if (preEmDepth > 0) return true
-    }
-    return false
-  }
-  for (let i = 0; i < startIdx && i < tokens.length; i++) {
-    const token = tokens[i]
-    if (!token || !token.type || !isAsteriskEmphasisToken(token)) continue
-    if (needsStrongCloseOnly) {
-      if (token.type === 'strong_open') {
-        preStrongDepth++
-        continue
-      }
-      if (token.type === 'strong_close') {
-        if (preStrongDepth > 0) preStrongDepth--
-        continue
-      }
-    }
-    if (needsEmCloseOnly) {
-      if (token.type === 'em_open') {
-        preEmDepth++
-        continue
-      }
-      if (token.type === 'em_close' && preEmDepth > 0) {
-        preEmDepth--
-      }
+    if (!token) continue
+    const type = token.type
+    if (type === 'text' && token.content) {
+      const text = token.content
+      const from = i === startIdx ? firstTextOffset : 0
+      if (!hasTextMarker) hasTextMarker = text.includes('*', from)
+      // A long star run anywhere in the first token makes the range ambiguous.
+      if (!hasNoise) hasNoise = text.includes('***') || text.includes('_', from)
+    } else if (type === 'code_inline') {
+      hasNoise = true
+    } else if (isAsteriskEmphasisToken(token)) {
+      if (type === 'strong_open') strongOpen++
+      else if (type === 'em_open') emOpen++
+      else if (type === 'strong_close') {
+        if (++strongClose > strongOpen) unmatchedClose = true
+      } else if (++emClose > emOpen) unmatchedClose = true
+    } else if (isEmphasisType(type) && (token.markup === '_' || token.markup === '__')) {
+      hasNoise = true
     }
   }
-  if (needsStrongCloseOnly && preStrongDepth > 0) return true
-  if (needsEmCloseOnly && preEmDepth > 0) return true
-  return false
-}
-
-const hasBrokenRefLowConfidenceTextNoise = (signals) => {
-  return signals.hasLongStarNoise || signals.hasUnderscoreText
-}
-
-const hasBrokenRefLowConfidenceInlineSyntax = (signals) => {
-  return signals.hasCodeInline || signals.hasUnderscoreEmphasisToken
-}
-
-const hasBrokenRefLowConfidenceNoise = (signals) => {
-  return hasBrokenRefLowConfidenceTextNoise(signals) || hasBrokenRefLowConfidenceInlineSyntax(signals)
-}
-
-const hasBrokenRefCloseOnlyWrapperRisk = (
-  tokens,
-  startIdx,
-  endIdx,
-  wrapperPrefixStats = null,
-  wrapperSignals = null
-) => {
-  const signals = wrapperSignals || buildBrokenRefWrapperRangeSignals(tokens, startIdx, endIdx, 0)
-  return hasPreexistingWrapperCloseOnlyInRange(tokens, startIdx, endIdx, wrapperPrefixStats, signals)
-}
-
-const hasBrokenRefLowConfidenceWrapperRisk = (
-  tokens,
-  startIdx,
-  endIdx,
-  wrapperPrefixStats = null,
-  wrapperSignals = null
-) => {
-  const signals = wrapperSignals || buildBrokenRefWrapperRangeSignals(tokens, startIdx, endIdx, 0)
-  if (signals.hasLeadingUnmatchedClose) return true
-  return hasBrokenRefCloseOnlyWrapperRisk(tokens, startIdx, endIdx, wrapperPrefixStats, signals)
-}
-
-const isLowConfidenceBrokenRefRange = (tokens, startIdx, endIdx, firstTextOffset = 0, wrapperPrefixStats = null, wrapperSignals = null) => {
-  const signals = wrapperSignals || buildBrokenRefWrapperRangeSignals(tokens, startIdx, endIdx, firstTextOffset)
-  if (hasBrokenRefLowConfidenceNoise(signals)) return true
-  return hasBrokenRefLowConfidenceWrapperRisk(tokens, startIdx, endIdx, wrapperPrefixStats, signals)
-}
-
-const hasBrokenRefStrongRunEvidence = (wrapperSignals) => {
-  return !!wrapperSignals && wrapperSignals.strongRunCount >= 2
-}
-
-const hasBrokenRefExplicitAsteriskSignal = (wrapperSignals) => {
-  return wrapperSignals.hasAsteriskEmphasisToken
-}
-
-const hasBrokenRefImmediateRewriteSignal = (wrapperSignals) => {
-  return wrapperSignals.hasImbalance && hasBrokenRefExplicitAsteriskSignal(wrapperSignals)
-}
-
-const shouldAttemptBrokenRefRewriteFromSignals = (wrapperSignals) => {
-  if (hasBrokenRefImmediateRewriteSignal(wrapperSignals)) return true
-  if (!wrapperSignals.hasImbalance && hasBrokenRefExplicitAsteriskSignal(wrapperSignals)) return false
-  return hasBrokenRefStrongRunEvidence(wrapperSignals)
-}
-
-const shouldAttemptBrokenRefRewrite = (
-  tokens,
-  startIdx,
-  endIdx,
-  firstTextOffset = 0,
-  wrapperPrefixStats = null,
-  wrapperSignals = null
-) => {
-  const signals = wrapperSignals || buildBrokenRefWrapperRangeSignals(tokens, startIdx, endIdx, firstTextOffset)
-  if (!signals.hasTextMarker) return false
-  if (isLowConfidenceBrokenRefRange(tokens, startIdx, endIdx, firstTextOffset, wrapperPrefixStats, signals)) return false
-  return shouldAttemptBrokenRefRewriteFromSignals(signals)
+  return {
+    hasTextMarker,
+    hasStrong: strongOpen > 0 || strongClose > 0,
+    hasOpen: strongOpen > 0 || emOpen > 0,
+    hasNoise,
+    hasImbalance: unmatchedClose || strongOpen !== strongClose || emOpen !== emClose,
+    strongCloseOnly: strongClose > 0 && strongOpen === 0,
+    emCloseOnly: emClose > 0 && emOpen === 0
+  }
 }
 
 const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) => {
   let hasEmphasis = false
+  let hasOtherEmphasis = false
   let hasLinkOpen = false
   let hasLinkClose = false
   let hasCodeInline = false
   let hasJapaneseContext = false
   let hasTextStrongMarker = false
-  let strongOpenCount = 0
-  let strongCloseCount = 0
-  let emOpenCount = 0
+  let hasTextOpenBracket = false
+  let hasStrongOpen = false
+  let hasStrongClose = false
+  let nestedEm = false
+  let linkEndsWithEm = false
+  let previousType
   let emCloseCount = 0
   let hasAsteriskWrapperImbalance = false
   let emphasisStack = null
@@ -435,15 +158,25 @@ const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) 
     if (collectJapaneseContext && !hasJapaneseContext && tokenHasJapaneseChars(child)) {
       hasJapaneseContext = true
     }
-    if (!hasTextStrongMarker && type === 'text' && child.content && child.content.indexOf('**') !== -1) {
-      hasTextStrongMarker = true
+    // Match nextNonEmptyIndex in the fixers. Empty text between wrappers
+    // does not break adjacency, but whitespace and other tokens do.
+    if (type === 'text') {
+      if (!child.content) continue
+      if (!hasTextStrongMarker && child.content.includes('**')) hasTextStrongMarker = true
+      if (!hasTextOpenBracket && child.content.includes('[')) hasTextOpenBracket = true
     }
-    const isAsteriskEmphasis = isAsteriskEmphasisToken(child)
-    if (isAsteriskEmphasis) {
+    const previous = previousType
+    previousType = type
+    if (isEmphasisType(type)) {
+      if (!hasAsteriskMarkup(child)) {
+        hasOtherEmphasis = true
+        previousType = undefined
+        continue
+      }
       hasEmphasis = true
-      if (type === 'strong_open') strongOpenCount++
-      else if (type === 'strong_close') strongCloseCount++
-      else if (type === 'em_open') emOpenCount++
+      if (type === 'strong_open') hasStrongOpen = true
+      else if (type === 'strong_close') hasStrongClose = true
+      else if (type === 'em_open' && previous === 'em_open') nestedEm = true
       else if (type === 'em_close') emCloseCount++
       if (!hasAsteriskWrapperImbalance) {
         if (type === 'strong_open' || type === 'em_open') {
@@ -458,14 +191,12 @@ const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) 
           }
         }
       }
-    }
-    if (!hasLinkOpen && type === 'link_open') {
+    } else if (type === 'link_open') {
       hasLinkOpen = true
-    }
-    if (!hasLinkClose && type === 'link_close') {
+    } else if (type === 'link_close') {
       hasLinkClose = true
-    }
-    if (!hasCodeInline && type === 'code_inline') {
+      if (previous === 'em_close') linkEndsWithEm = true
+    } else if (type === 'code_inline') {
       hasCodeInline = true
     }
   }
@@ -473,16 +204,16 @@ const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) 
     hasAsteriskWrapperImbalance = true
   }
   let repairMask = 0
-  if (emOpenCount >= 2 && emCloseCount >= 2 && strongOpenCount > 0) {
+  if (nestedEm && emCloseCount >= 2 && hasStrongOpen) {
     repairMask |= INLINE_REPAIR_EM_OUTER_STRONG_SEQUENCE
   }
-  if (hasLinkClose && strongCloseCount > 0) {
+  if (hasLinkClose && hasStrongClose) {
     repairMask |= INLINE_REPAIR_TAIL_AFTER_LINK
   }
-  if (hasLinkClose && emCloseCount > 0) {
+  if (linkEndsWithEm) {
     repairMask |= INLINE_REPAIR_LEADING_ASTERISK_EM
   }
-  if (emOpenCount > 0 && emCloseCount > 0 && hasTextStrongMarker) {
+  if (nestedEm && emCloseCount >= 2 && hasTextStrongMarker) {
     repairMask |= INLINE_REPAIR_TRAILING_STRONG
   }
   if (hasAsteriskWrapperImbalance) {
@@ -490,24 +221,24 @@ const scanInlinePostprocessSignals = (children, collectJapaneseContext = false) 
   }
   return {
     hasEmphasis,
+    hasOtherEmphasis,
     hasLinkOpen,
     hasLinkClose,
     hasCodeInline,
     hasJapaneseContext,
     hasTextStrongMarker,
+    hasTextOpenBracket,
     repairMask,
     hasAsteriskWrapperImbalance
   }
 }
 
 export {
-  hasMarkerChars,
   isAsteriskEmphasisToken,
+  hasCodePromotionContext,
   hasJapaneseContextInRange,
-  hasEmphasisSignalInRange,
   buildAsteriskWrapperPrefixStats,
   buildBrokenRefWrapperRangeSignals,
-  shouldAttemptBrokenRefRewrite,
   scanInlinePostprocessSignals,
   INLINE_REPAIR_EM_OUTER_STRONG_SEQUENCE,
   INLINE_REPAIR_TAIL_AFTER_LINK,

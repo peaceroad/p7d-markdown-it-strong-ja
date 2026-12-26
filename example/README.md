@@ -182,7 +182,7 @@ Preferred-output coverage:
   - literal `*`: `34`
 - `aggressive`
   - `markdown-it` 一致: `0/8`
-  - `em`: `62`, `strong`: `48`
+  - `em`: `58`, `strong`: `50`
   - literal `*`: `16`
 
 注記:

@@ -3,6 +3,7 @@ import * as inlineFacts from './inline-facts.js'
 import { runBrokenRefRepairs } from './broken-ref.js'
 import {
   rebuildInlineLevelsFrom,
+  writeExpandedRange,
   fixEmOuterStrongSequence,
   fixLeadingAsteriskEm,
   fixTrailingStrong
@@ -18,9 +19,8 @@ import {
   cloneMap
 } from '../token-utils.js'
 import {
-  hasMarkerChars,
+  hasCodePromotionContext,
   hasJapaneseContextInRange,
-  hasEmphasisSignalInRange,
   scanInlinePostprocessSignals,
   INLINE_REPAIR_EM_OUTER_STRONG_SEQUENCE,
   INLINE_REPAIR_TAIL_AFTER_LINK,
@@ -48,17 +48,13 @@ const getPostprocessMetrics = (state) => {
   return metrics
 }
 
-const buildInlinePostprocessFacts = (children, inlineContent, collectJapaneseContext) => {
-  const facts = scanInlinePostprocessSignals(children, collectJapaneseContext)
-  facts.hasBracketText = inlineContent.indexOf('[') !== -1 || inlineContent.indexOf(']') !== -1
-  return facts
-}
-
 const tryRepairTailCandidate = (tokens, startIdx, isJapaneseMode, metrics, onChangeStart) => {
   const strongCloseIdx = startIdx + 1
   const endIdx = tokens.length - 1
+  // The caller found a strong_close. Both repairs reject other markers.
+  const markup = tokens[strongCloseIdx].markup
+  if (markup && markup !== '**') return false
   if (isJapaneseMode && !hasJapaneseContextInRange(tokens, startIdx, endIdx)) return false
-  if (!hasEmphasisSignalInRange(tokens, startIdx, endIdx)) return false
   if (tryFixTailPatternTokenOnly(tokens, startIdx, endIdx)) {
     if (onChangeStart) onChangeStart(startIdx)
     bumpPostprocessMetric(metrics, 'tailFastPaths', 'tail-pattern')
@@ -99,16 +95,6 @@ const fixTailAfterLinkStrongClose = (tokens, isJapaneseMode, metrics, onChangeSt
 
 const CHAR_BACKSLASH = 0x5C // \
 
-const textEndsAsciiWord = (text) => {
-  if (!text || text.length === 0) return false
-  return isAsciiWordCode(text.charCodeAt(text.length - 1))
-}
-
-const textStartsAsciiWord = (text) => {
-  if (!text || text.length === 0) return false
-  return isAsciiWordCode(text.charCodeAt(0))
-}
-
 const findLastStandaloneStrongMarker = (content) => {
   if (!content || content.length < 2) return -1
   for (let pos = content.length - 2; pos >= 0; pos--) {
@@ -125,161 +111,93 @@ const findLastStandaloneStrongMarker = (content) => {
   return -1
 }
 
-const hasLeadingStandaloneStrongMarker = (content) => {
-  if (!content || content.length < 2) return false
-  if (content.charCodeAt(0) !== CHAR_ASTERISK || content.charCodeAt(1) !== CHAR_ASTERISK) return false
-  if (content.length > 2 && content.charCodeAt(2) === CHAR_ASTERISK) return false
+const hasLeadingStandaloneStrongMarker = content => content?.startsWith('**') && content[2] !== '*'
+
+// Read every candidate at its original index. Buffer only the edited
+// interval so the untouched suffix moves at most once, even on dense input.
+const tryActivateInlineEmphasis = (tokens, facts, opt) => {
+  if (!facts.hasTextStrongMarker || tokens.length < 3) return false
+  const promoteLinks = !facts.hasEmphasis && facts.hasLinkOpen && facts.hasLinkClose
+  const promoteCode = facts.hasCodeInline && !facts.hasAsteriskWrapperImbalance &&
+    hasCodePromotionContext(tokens, facts, opt.__strongJaIsJapaneseMode)
+  if (!promoteLinks && !promoteCode) return false
+
+  let pairs
+  let output
+  let start = -1
+  let through = -1
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const first = i
+    const inner = tokens[first]
+    const isLink = inner?.type === 'link_open'
+    if (isLink) {
+      // Never inspect a label as standalone code, even on an initial
+      // link without a preceding text token.
+      pairs ??= inlineFacts.ensureLinkCloseMap(facts, tokens)
+      const close = pairs.get(first)
+      if (close === undefined) continue
+      i = close
+      if (!promoteLinks || close + 1 >= tokens.length) continue
+    } else if (!promoteCode || inner?.type !== 'code_inline') {
+      continue
+    }
+    if (first === 0) continue
+
+    // A single text token can end one span and start the next. Only its
+    // unconsumed tail is available. A rejected candidate must leave it intact.
+    const shared = first - 1 === through
+    const left = shared ? output[output.length - 1] : tokens[first - 1]
+    const right = tokens[i + 1]
+    if (left?.type !== 'text' || !left.content ||
+        right?.type !== 'text' || !hasLeadingStandaloneStrongMarker(right.content)) continue
+    const marker = findLastStandaloneStrongMarker(left.content)
+    if (marker === -1) continue
+    const innerStart = marker + 2
+    const hasInner = innerStart < left.content.length
+    // Check boundaries before allocating substrings. With existing emphasis,
+    // only wrap a bare code span directly surrounded by literal markers.
+    if (facts.hasEmphasis && hasInner) continue
+    if (opt.__strongJaStrictAsciiStrongGuard &&
+        ((marker > 0 && isAsciiWordCode(left.content.charCodeAt(marker - 1))) ||
+         (right.content.length > 2 && isAsciiWordCode(right.content.charCodeAt(2))))) continue
+    if (hasInner && isSoftSpaceCode(left.content.charCodeAt(innerStart)) &&
+        (isLink || (opt.__strongJaStrictAsciiCodeGuard && inner.content && isAsciiWordCode(inner.content.charCodeAt(0))))) continue
+
+    if (!output) {
+      output = []
+      start = first - 1
+    } else if (shared) {
+      output.pop()
+    } else {
+      for (let j = through + 1; j < first - 1; j++) output.push(tokens[j])
+    }
+    if (marker > 0) output.push(cloneTextToken(left, left.content.slice(0, marker)))
+    const open = new Token('strong_open', 'strong', 1)
+    open.markup = '**'
+    open.map = cloneMap(left.map) || cloneMap(inner.map) || cloneMap(right.map)
+    output.push(open)
+    if (hasInner) output.push(cloneTextToken(left, left.content.slice(innerStart)))
+    for (let j = first; j <= i; j++) output.push(tokens[j])
+    const close = new Token('strong_close', 'strong', -1)
+    close.markup = '**'
+    close.map = cloneMap(right.map) || cloneMap(inner.map) || cloneMap(left.map)
+    output.push(close)
+    if (right.content.length > 2) output.push(cloneTextToken(right, right.content.slice(2)))
+    through = i + 1
+  }
+
+  if (!output) return false
+  writeExpandedRange(tokens, start, through + 1, output)
+  inlineFacts.invalidateDerivedCaches(facts)
+  inlineFacts.markLevelRebuildFrom(facts, start)
+  facts.hasEmphasis = true
   return true
 }
 
-// Only build the replacement. Links and code keep their own guards and cursor rules.
-const buildStrongReplacement = (tokens, first, last, prefix, leftInner, rightTail) => {
-  const left = tokens[first - 1]
-  const inner = tokens[first]
-  const right = tokens[last + 1]
-  const replacement = []
-  if (prefix) replacement.push(cloneTextToken(left, prefix))
-
-  const open = new Token('strong_open', 'strong', 1)
-  open.markup = '**'
-  open.map = cloneMap(left.map) || cloneMap(inner.map) || cloneMap(right.map)
-  replacement.push(open)
-
-  if (leftInner) replacement.push(cloneTextToken(left, leftInner))
-  for (let j = first; j <= last; j++) replacement.push(tokens[j])
-
-  const close = new Token('strong_close', 'strong', -1)
-  close.markup = '**'
-  close.map = cloneMap(right.map) || cloneMap(inner.map) || cloneMap(left.map)
-  replacement.push(close)
-
-  if (rightTail) replacement.push(cloneTextToken(right, rightTail))
-  return replacement
-}
-
-const tryPromoteStrongAroundInlineLink = (tokens, strictAsciiStrongGuard = false, facts = null) => {
-  if (!tokens || tokens.length < 3) return false
-  let changed = false
-  const originalLength = tokens.length
-  let linkCloseMap
-  for (let i = 1; i < tokens.length - 1; i++) {
-    const linkOpen = tokens[i]
-    if (!linkOpen || linkOpen.type !== 'link_open') continue
-    // Each splice keeps the link pair intact and only shifts the unvisited suffix.
-    // Retain the original pairs locally, but invalidate shared caches as usual.
-    if (!linkCloseMap) linkCloseMap = inlineFacts.ensureLinkCloseMap(facts, tokens)
-    const shift = tokens.length - originalLength
-    const originalClose = linkCloseMap.get(i - shift)
-    if (originalClose === undefined) continue
-    const closeIdx = originalClose + shift
-    if (closeIdx + 1 >= tokens.length) continue
-
-    const left = tokens[i - 1]
-    const right = tokens[closeIdx + 1]
-    if (left?.type !== 'text' || !left.content ||
-        right?.type !== 'text' || !hasLeadingStandaloneStrongMarker(right.content)) {
-      i = closeIdx
-      continue
-    }
-    const markerPos = findLastStandaloneStrongMarker(left.content)
-    if (markerPos === -1) {
-      i = closeIdx
-      continue
-    }
-
-    const prefix = left.content.slice(0, markerPos)
-    const leftInner = left.content.slice(markerPos + 2)
-    if (leftInner && isSoftSpaceCode(leftInner.charCodeAt(0))) {
-      i = closeIdx
-      continue
-    }
-    const rightTail = right.content.slice(2)
-    if (strictAsciiStrongGuard &&
-        (textEndsAsciiWord(prefix) || textStartsAsciiWord(rightTail))) {
-      i = closeIdx
-      continue
-    }
-
-    const replacement = buildStrongReplacement(tokens, i, closeIdx, prefix, leftInner, rightTail)
-    tokens.splice(i - 1, closeIdx - i + 3, ...replacement)
-    changed = true
-    inlineFacts.invalidateDerivedCaches(facts)
-    inlineFacts.markLevelRebuildFrom(facts, i - 1)
-    i = i - 1 + replacement.length - 1
-  }
-  return changed
-}
-
-const tryPromoteStrongAroundInlineCode = (
-  tokens,
-  strictAsciiCodeGuard = false,
-  strictAsciiStrongGuard = false,
-  facts = null
-) => {
-  if (!tokens || tokens.length < 3) return false
-  let changed = false
-  for (let i = 0; i <= tokens.length - 3; i++) {
-    const left = tokens[i]
-    const code = tokens[i + 1]
-    const right = tokens[i + 2]
-    if (!left || !code || !right) continue
-    if (left.type !== 'text' || !left.content) continue
-    if (code.type !== 'code_inline') continue
-    if (right.type !== 'text' || !right.content) continue
-    if (!hasLeadingStandaloneStrongMarker(right.content)) continue
-    const markerPos = findLastStandaloneStrongMarker(left.content)
-    if (markerPos === -1) continue
-
-    const prefix = left.content.slice(0, markerPos)
-    const leftInner = left.content.slice(markerPos + 2)
-    const rightTail = right.content.slice(2)
-    if (strictAsciiStrongGuard &&
-        (textEndsAsciiWord(prefix) || textStartsAsciiWord(rightTail))) {
-      continue
-    }
-    if (strictAsciiCodeGuard &&
-        leftInner &&
-        isSoftSpaceCode(leftInner.charCodeAt(0)) &&
-        code.content &&
-        isAsciiWordCode(code.content.charCodeAt(0))) {
-      continue
-    }
-
-    const replacement = buildStrongReplacement(tokens, i + 1, i + 1, prefix, leftInner, rightTail)
-    tokens.splice(i, 3, ...replacement)
-    changed = true
-    inlineFacts.invalidateDerivedCaches(facts)
-    inlineFacts.markLevelRebuildFrom(facts, i)
-    i += replacement.length - 1
-  }
-  return changed
-}
-
-const tryActivateInlineEmphasis = (
-  children,
-  facts,
-  strictAsciiCodeGuard,
-  strictAsciiStrongGuard
-) => {
-  // Both promotions require a literal ** in a text token next to the link or code.
-  if (!facts.hasTextStrongMarker) return false
-  if (facts.hasLinkOpen &&
-      facts.hasLinkClose &&
-      tryPromoteStrongAroundInlineLink(children, strictAsciiStrongGuard, facts)) {
-    facts.hasEmphasis = true
-    return true
-  }
-  if (facts.hasBracketText || facts.hasLinkOpen || facts.hasLinkClose) return false
-  if (!facts.hasCodeInline) return false
-  if (tryPromoteStrongAroundInlineCode(children, strictAsciiCodeGuard, strictAsciiStrongGuard, facts)) {
-    facts.hasEmphasis = true
-    return true
-  }
-  return false
-}
-
 const shouldRunInlineBrokenRefRepair = (facts, inlineContent, state) => {
-  if (!facts || !facts.hasLinkOpen || !facts.hasLinkClose || !facts.hasBracketText) return false
+  // A resolved link can account for all the brackets in inlineContent.
+  // Promotion only splits existing text, so it cannot introduce a new '['.
+  if (!facts.hasTextOpenBracket || !facts.hasLinkOpen || !facts.hasLinkClose || !facts.hasBracketText) return false
   if (inlineContent.indexOf('***') !== -1) return false
   // Only repair emphasis around existing links. The host owns reference
   // matching, metadata and the shared link/image expansion budget.
@@ -321,7 +239,10 @@ const runInlineEmphasisRepairStage = (
     bumpPostprocessMetric(metrics, 'emphasisFixers', 'em-outer-strong-sequence')
   }
   if (facts.hasLinkClose) {
+    // A balanced asterisk-only stream cannot have a stray strong_close.
+    // The preceding fixer may have moved a boundary since the pre-scan.
     if ((repairMask & INLINE_REPAIR_TAIL_AFTER_LINK) &&
+        (changed || forceBalanceSanitize || facts.hasAsteriskWrapperImbalance || facts.hasOtherEmphasis) &&
         fixTailAfterLinkStrongClose(children, isJapaneseMode, metrics, markChangedFrom)) {
       changed = true
     }
@@ -336,10 +257,7 @@ const runInlineEmphasisRepairStage = (
     changed = true
     bumpPostprocessMetric(metrics, 'emphasisFixers', 'trailing-strong')
   }
-  const shouldAttemptSanitize = forceBalanceSanitize ||
-    changed ||
-    facts.hasAsteriskWrapperImbalance ||
-    (repairMask & INLINE_REPAIR_BALANCE_SANITIZE)
+  const shouldAttemptSanitize = forceBalanceSanitize || changed || (repairMask & INLINE_REPAIR_BALANCE_SANITIZE)
   if (!shouldAttemptSanitize) {
     bumpPostprocessMetric(metrics, 'emphasisSanitize', 'skipped-balanced')
     return changed
@@ -374,26 +292,26 @@ const shouldSkipInlinePostprocessToken = (facts, isJapaneseMode) => {
 }
 
 const runInlineCoreRepairStages = (children, facts, inlineContent, state, opt) => {
-  let changed = false
-  if (!facts.hasEmphasis && tryActivateInlineEmphasis(
-    children,
-    facts,
-    opt.__strongJaStrictAsciiCodeGuard,
-    opt.__strongJaStrictAsciiStrongGuard
-  )) {
-    changed = true
-  } else if (!facts.hasEmphasis && !facts.hasBracketText) {
-    return false
+  const hadWrappers = facts.hasEmphasis || facts.hasOtherEmphasis
+  const promoted = tryActivateInlineEmphasis(children, facts, opt)
+  if (!facts.hasEmphasis && !facts.hasBracketText) return false
+  const repaired = runInlineBrokenRefRepairStage(children, facts, inlineContent, state)
+  // Promotion alone inserts disjoint strong pairs. With no earlier emphasis
+  // (including underscores), there is no old wrapper to move or rebalance.
+  if (promoted && !hadWrappers && !repaired) {
+    bumpPostprocessMetric(getPostprocessMetrics(state), 'emphasisSanitize', 'skipped-balanced')
+    return true
   }
-  if (runInlineBrokenRefRepairStage(children, facts, inlineContent, state)) changed = true
-  if (runInlineEmphasisRepairStage(children, facts, state, opt.__strongJaIsJapaneseMode, changed)) changed = true
-  return changed
+  const changed = promoted || repaired
+  return runInlineEmphasisRepairStage(children, facts, state, opt.__strongJaIsJapaneseMode, changed) || changed
 }
 
 const processInlinePostprocessToken = (children, inlineContent, state, opt) => {
   const isJapaneseMode = opt.__strongJaIsJapaneseMode
-  const facts = buildInlinePostprocessFacts(children, inlineContent, isJapaneseMode)
+  const facts = scanInlinePostprocessSignals(children, isJapaneseMode)
   if (shouldSkipInlinePostprocessToken(facts, isJapaneseMode)) return
+  facts.hasBracketText = (facts.hasCodeInline || facts.hasTextOpenBracket) &&
+    (inlineContent.includes('[') || inlineContent.includes(']'))
   const changed = runInlineCoreRepairStages(children, facts, inlineContent, state, opt)
   if (changed) rebuildInlineLevelsFrom(children, facts.rebuildLevelStart)
 }
@@ -404,7 +322,7 @@ const processInlinePostprocessStateTokens = (state, opt) => {
     // Earlier core rules can supply inline content absent from state.src.
     if (!token || token.type !== 'inline') continue
     const inlineContent = token.content
-    if (typeof inlineContent !== 'string' || !hasMarkerChars(inlineContent)) continue
+    if (typeof inlineContent !== 'string' || !inlineContent.includes('*')) continue
     const children = token.children
     if (children && children.length) processInlinePostprocessToken(children, inlineContent, state, opt)
   }
@@ -413,10 +331,13 @@ const processInlinePostprocessStateTokens = (state, opt) => {
 const registerTokenPostprocess = (md, baseOpt) => {
   if (md.__strongJaTokenPostprocessRegistered) return
   md.__strongJaTokenPostprocessRegistered = true
+  // enable/disable and at() update the existing rule records in place.
+  const emphasis = md.inline.ruler.__rules__.find(rule => rule.name === 'emphasis')
+  const emphasisPost = md.inline.ruler2.__rules__.find(rule => rule.name === 'emphasis')
   md.core.ruler.after('inline', 'strong_ja_token_postprocess', (state) => {
     if (!state || !state.tokens) return
     const opt = getRuntimeOpt(state, baseOpt)
-    if (!opt.__strongJaPostprocessActive) return
+    if (!opt.__strongJaPostprocessActive || !emphasis?.enabled || !emphasisPost?.enabled) return
     processInlinePostprocessStateTokens(state, opt)
   })
 }

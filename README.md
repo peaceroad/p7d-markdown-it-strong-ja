@@ -267,6 +267,13 @@ Examples:
 
 ##### 9-1C: Inline code / symbol wrapper handling
 
+In Japanese modes, when literal `**` markers remain around code, the repair checks for Japanese prose in the same inline block. It excludes code contents and link labels from that check.
+
+- ``é**`東京`**é`` gives `é**<code>東京</code>**é` because only the code contains Japanese.
+- ``例 é**`Tokyo`**é`` gives `例 é<strong><code>Tokyo</code></strong>é`. Adding a separate `[a](u)` before or after the example leaves that emphasis intact.
+
+Existing emphasis from markdown-it is preserved. `aggressive` skips the language check. Both `compatible` and `postprocess: false` skip this repair.
+
 - Input: `昼食は**\`code\`**の話です。`
 - `japanese` / `japanese-boundary` / `japanese-boundary-guard` / `aggressive`: `<p>昼食は<strong><code>code</code></strong>の話です。</p>`
 - `compatible` / `markdown-it`: `<p>昼食は**<code>code</code>**の話です。</p>`
@@ -365,54 +372,86 @@ Supporting visuals:
 
 ## Compatibility Notes
 
-### `markdown-it-attrs` 5.x parity
+### Using an attribute plugin
 
-When `markdown-it-attrs` is installed, strong-ja follows the token stream produced by that plugin and does not reinterpret where `{...}` attributes should be attached. This is intentional: strong-ja should not make attribute syntax mean something different from `markdown-it-attrs` alone.
+The development tests use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 and also check compatibility with `markdown-it-attrs` 5.0.1. Register one of them. Either registration order with strong-ja works for a list ID or a start value.
 
-One edge case to be aware of is a tight list item followed by an emphasized line:
+```markdown
+1. First item
+
+{#steps start=8}
+```
+
+```html
+<ol id="steps" start="8">
+<li>First item</li>
+</ol>
+```
+
+The plugins differ when emphasis continues an item on the next line.
 
 ```markdown
 - e {.li-style}
 *{.ul-style}*
 ```
 
-With `markdown-it-attrs` 5.x, the first attribute block is consumed as a block-level attribute on the hidden `paragraph_open` inside the tight list. Because that paragraph token is hidden by markdown-it's tight-list rendering, the class is not visible in the final HTML. The second `{.ul-style}` is inside emphasis text, not a suffix after a closed inline token, so it remains literal text:
+The fork keeps the first group in the body because the item continues. The second group is text inside the emphasis.
 
 ```html
 <ul>
-<li>e
+<li>e {.li-style}
 <em>{.ul-style}</em></li>
 </ul>
 ```
 
-This output matches `markdown-it-attrs` alone. To attach attributes intentionally, use the syntax owned by `markdown-it-attrs`, for example:
+Upstream 5.0.1 consumes `{.li-style}` on the hidden paragraph inside the tight list. The class disappears from the HTML. Each result matches the corresponding attribute plugin alone.
+
+To style both the item and its list, put the item class at the end of the item text. To style emphasis, write the attribute after the closing asterisk.
 
 ```markdown
-- e
-{.ul-style}
+- *x*{.accent} {.item}
+{.list}
 ```
 
 ```html
-<ul class="ul-style">
-<li>e</li>
+<ul class="list">
+<li class="item"><em class="accent">x</em></li>
 </ul>
 ```
 
-or attach inline attributes after the closing inline token:
+With the default delimiters, the fork keeps `{{variable}}` on a continuation line as text. Upstream 5.0.1 can consume that line as an attribute. If you explicitly choose `{{` and `}}` as delimiters, both plugins treat `{{#steps start=8}}` as an attribute group.
+
+### Migrating from 0.11.x
+
+Valid nesting such as `*前 *中* 後*` renders as `<em>前 <em>中</em> 後</em>`. Inside links, strong-ja skips moves that would cross a line break or split a wrapper such as strikethrough. With `md.disable('emphasis')`, the `**` around links and inline code also stays literal.
+
+Inside a link, `*準備\n説明*` spans the break. In `*準備\n*説明*`, only `説明` is emphasized and the first `*` stays literal. This holds for both soft and hard breaks.
+
+**The installed attrs plugin decides how to parse block attributes.** We recommend `@peaceroad/markdown-it-attrs` for documents containing template variables or literal braces. Register the plugin yourself if you need attributes.
+
+For example, pass these two lines to `render()`.
 
 ```markdown
-- e
-*x*{.ul-style}
+本文
+{.x} text }
 ```
+
+Upstream 5.0.1 consumes the entire second line. Check for extra closing braces when upgrading, since the previously visible `text }` disappears.
 
 ```html
-<ul>
-<li>e
-<em class="ul-style">x</em></li>
-</ul>
+<p class="x">本文</p>
 ```
 
-strong-ja keeps this as dependency parity rather than adding a local workaround.
+The fork 5.0.1-p7d.2 keeps the second line as text.
+
+```html
+<p>本文
+{.x} text }</p>
+```
+
+For `本文 {.a}\n**強調**`, upstream applies the class to the paragraph and the fork leaves `{.a}` in the text. With `{%` and `%}` as delimiters, both plugins accept a literal `}` in the value. Using `{%#steps title=a}b%}` as the attribute line in the list above sets `id="steps"` and `title="a}b"` on the `ol`.
+
+**strong-ja now preserves trailing spaces and tabs.** `renderInline('foo ')` keeps the final space. `本文&#32;` and `本文&#9;` retain the decoded space and tab. Both attrs plugins consume one of the two spaces in `Text  {.class}`, giving `<p class="class">Text </p>`.
 
 ### `markdown-it` 15 astral delimiter compatibility
 
@@ -451,9 +490,9 @@ Symbols inside Japanese prose may still be emphasized by the existing Japanese-c
 
 - Type: `boolean`
 - Default: `true`
-- Set `false` if your stack does not use `markdown-it-attrs`.
+- Set `false` to disable the inline attribute guard and enable soft break restoration with CJK.
 
-With either plugin order, `renderInline('本文\n{.note}')` keeps the last line as text. There is no block to receive the class. This avoids a missing-block error in the softbreak pattern of `markdown-it-attrs` 5.0.1. Attributes attached directly to an inline element still work, as in `**例**{.note}`. The guard also applies to `parseInline()`. Setting `mditAttrs: false` or `mode: 'compatible'` leaves the behavior of the installed attrs plugin unchanged.
+With either plugin order, `renderInline('本文\n{.note}')` keeps the last line as text. There is no block to receive the class. This prevents the `TypeError` that upstream `markdown-it-attrs` 5.0.1 reports to `errorHandler` for a missing block. Attributes attached directly to an inline element still work, as in `**例**{.note}`. The guard also applies to `parseInline()`. Setting `mditAttrs: false` or `mode: 'compatible'` leaves the behavior of the installed attrs plugin unchanged.
 
 ### `postprocess`
 
@@ -469,6 +508,8 @@ With either plugin order, `renderInline('本文\n{.note}')` keeps the last line 
 - Default: `[]`
 - Names of core rules that must run before `strong_ja_token_postprocess`.
 
+Only rules already registered when strong-ja is installed can move. Keep `text_join` in its default position. Moving it before postprocessing erases the distinction between escaped and literal asterisks. As a result, `\*\*[東京](u)\*\*` produces `<strong><a href="u">東京</a></strong>`. The default order gives `**<a href="u">東京</a>**`. If your stack needs the earlier join, `postprocess: false` disables this repair.
+
 ### `patchCorePush`
 
 - Type: `boolean`
@@ -477,7 +518,19 @@ With either plugin order, `renderInline('本文\n{.note}')` keeps the last line 
 
 ### About `markdown-it` `breaks`
 
-`breaks` is controlled by `markdown-it` itself. This plugin does not override `md.options.breaks`. However, with `cjk_breaks`, compatibility handling may adjust softbreak-related tokens, so rendered line-break behavior can still differ in some cases.
+strong-ja no longer inserts a space at a soft break between Japanese text and an ASCII letter or digit in a paragraph with emphasis. If you use `@peaceroad/markdown-it-cjk-breaks-mod`, its settings control which soft breaks it removes and how much space it inserts after punctuation.
+
+Consider `**強調** こんにちは！\nWorld`, where `\n` represents a soft break.
+
+- The default settings preserve the newline after `！`. With `breaks: true`, markdown-it renders any remaining soft break as `<br>`.
+- `either: true` joins the lines as `こんにちは！World`.
+- With `either: true`, set `spaceAfterPunctuation: 'half'` for `こんにちは！ World` or `'full'` for `こんにちは！　World`.
+
+The default punctuation set includes `！` and excludes `。`. With `either: true` and `spaceAfterPunctuation: 'half'`, CJK renders `*例*文\nabc` as `<em>例</em>文abc` and `*例*文。\nabc` as `<em>例</em>文。abc`.
+
+With `mditAttrs: false`, strong-ja restores a soft break that CJK removed between Japanese text and a line starting with `{`, as in `日\n{.x}`. The feature is disabled in `mode: 'compatible'`. It never restores hard breaks or line feeds decoded from `&#10;`.
+
+With `either: true` and `normalizeSoftBreaks: true`, `@peaceroad/markdown-it-cjk-breaks-mod` 0.2.1 can also remove a line feed decoded from `&#10;` when the same paragraph contains a soft break. This happens even without strong-ja.
 
 ## Notes
 
@@ -485,6 +538,6 @@ With either plugin order, `renderInline('本文\n{.note}')` keeps the last line 
 - Repeated `.use(...)` on the same `MarkdownIt` instance is treated as first-install-wins no-op. Create a new `MarkdownIt` instance for a different plugin option set.
 - Runtime-effective override keys are merged with plugin options, but setup-time behavior (such as rule registration/order) cannot be switched at render time and cannot be retrofitted after the first `.use(...)` on the same `MarkdownIt` instance.
 - `mode` and `postprocess` are runtime-effective via initial install or per-render override. `mditAttrs`, `patchCorePush`, and `coreRulesBeforePostprocess` are setup-time effective after the first `.use(...)` on a `MarkdownIt` instance.
-- This ESM plugin requires `markdown-it` `^15.1.0` as a peer dependency.
+- This ESM plugin requires `markdown-it` `^15.2.0` as a peer dependency. We tested with 15.2.1.
 - Token construction uses the public `MarkdownIt.Token` static class, and whitespace classification uses the active parser's `md.utils`. The implementation still relies on core rule inspection (`ruler.__rules__`) and a `scanDelims` prototype patch, so parser-internal changes may require plugin updates.
 - `scanDelims` patch is applied once per `MarkdownIt` prototype in the same process.

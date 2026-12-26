@@ -4,7 +4,7 @@
 
 Keep `japanese` mapped to `japanese-boundary-guard`.
 
-Decision reviewed for package version 0.11.0 with markdown-it 15.1.1.
+Rechecked the 16 preferred outputs on the local 0.11.0 development tree with markdown-it 15.2.1. All four coverage counts below stayed the same.
 
 This is a conservative product-policy decision for user-facing Japanese and mixed Japanese/English prose. It is not a claim that `japanese-boundary-guard` can infer every author's intent.
 

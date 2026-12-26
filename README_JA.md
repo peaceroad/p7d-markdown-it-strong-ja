@@ -275,6 +275,13 @@ Match example:
 
 ##### 9-1C: インラインコード / 記号列の扱い
 
+日本語モードの後処理では、コードを囲む `**` が文字として残ったときに、同じ段落などの本文に日本語があるかを確認します。コードの中身とリンクのラベルは、この判定から外します。
+
+- ``é**`東京`**é`` は、コードの外に日本語がないため `é**<code>東京</code>**é` になります。
+- ``例 é**`Tokyo`**é`` は `例 é<strong><code>Tokyo</code></strong>é` になります。前後に独立したリンク `[a](u)` を加えても、この強調は変わりません。
+
+markdown-it がすでに解釈した強調は維持します。`aggressive` では日本語の有無を問いません。`compatible` と `postprocess: false` ではこの補正を行いません。
+
 - Input: `昼食は**\`code\`**の話です。`
 - `japanese` / `japanese-boundary` / `japanese-boundary-guard` / `aggressive`: `<p>昼食は<strong><code>code</code></strong>の話です。</p>`
 - `compatible` / `markdown-it`: `<p>昼食は**<code>code</code>**の話です。</p>`
@@ -404,54 +411,86 @@ Step 9 では、リンクや参照リンクの周辺で崩れた強調記号を�
 
 ## 互換性メモ
 
-### `markdown-it-attrs` 5.xとのparity
+### 属性プラグインとの併用
 
-`markdown-it-attrs`を併用している場合、strong-jaは`markdown-it-attrs`が作ったトークン列に追随し、`{...}`属性の付与先を独自に再解釈しません。strong-jaを入れたときだけ属性構文の意味が変わることを避けるためです。
+開発時のテストには `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 を使い、上流版の `markdown-it-attrs` 5.0.1 でも互換性を確認しています。利用する際はどちらか一方を登録してください。リストの ID や開始番号は、strong-ja と属性プラグインのどちらを先に登録しても指定できます。
 
-注意が必要な例として、tight list itemの中で属性付き行の次に強調行が続くケースがあります。
+```markdown
+1. 最初の項目
+
+{#steps start=8}
+```
+
+```html
+<ol id="steps" start="8">
+<li>最初の項目</li>
+</ol>
+```
+
+リスト項目の次の行に強調が続くと、属性プラグインによって出力が異なります。
 
 ```markdown
 - e {.li-style}
 *{.ul-style}*
 ```
 
-`markdown-it-attrs` 5.xでは、1つ目の属性ブロックはtight list内の非表示`paragraph_open`に対するブロック属性として消費されます。この`paragraph_open`はmarkdown-itのtight listレンダリングではhiddenになるため、最終HTMLにはclassが見えません。2つ目の`{.ul-style}`は、閉じたインライントークンの後ろにある属性サフィックスではなく、強調内の通常テキストとして扱われます。
+`@peaceroad/markdown-it-attrs` では、次の行にも本文が続くため、最初の `{.li-style}` は文字列として残ります。2つ目の `{.ul-style}` も強調の内側にあるため、そのまま表示されます。
 
 ```html
 <ul>
-<li>e
+<li>e {.li-style}
 <em>{.ul-style}</em></li>
 </ul>
 ```
 
-この出力は`markdown-it-attrs`単体の挙動と一致します。意図的に属性を付ける場合は、`markdown-it-attrs`が解釈する構文を使ってください。
+上流版 5.0.1 では、`{.li-style}` は項目内の段落に付きます。この例では段落の `<p>` が省略されるため、HTML にクラスは現れません。どちらの結果も、同じ属性プラグインを単独で使った場合と一致します。
+
+項目にクラスを付けるには本文の末尾に、リスト全体に付けるにはその次の行に属性を書きます。強調に付ける属性は、閉じるアスタリスクの直後に書きます。
 
 ```markdown
-- e
-{.ul-style}
+- *x*{.accent} {.item}
+{.list}
 ```
 
 ```html
-<ul class="ul-style">
-<li>e</li>
+<ul class="list">
+<li class="item"><em class="accent">x</em></li>
 </ul>
 ```
 
-インライン要素に属性を付ける場合は、閉じたインライントークンの後ろに属性を書きます。
+既定の区切り文字を使うと、`@peaceroad/markdown-it-attrs` では本文の次の行に書いた `{{変数}}` が文字列として残ります。上流版 5.0.1 では、この行が属性として取り込まれることがあります。区切り文字に `{{` と `}}` を指定した場合は、どちらも `{{#steps start=8}}` を属性として扱います。
+
+### 0.11 系から移行するときの注意点
+
+強調の入れ子が成立している `*前 *中* 後*` は `<em>前 <em>中</em> 後</em>` になります。リンク内で強調の開始位置を動かすときは、改行を越えたり、取り消し線などの開閉が交差したりする補正を見送ります。`md.disable('emphasis')` を指定すると、リンクやコードを囲む `**` も記号のまま残ります。
+
+たとえば、リンク内の `*準備\n説明*` は改行を含めて強調されます。`*準備\n*説明*` では「説明」の強調を保ち、先頭の `*` は文字として残します。通常の改行でも強制改行でも同じです。
+
+**ブロック属性の解釈は、登録した属性プラグインに従います。** テンプレートの変数や本文中の波括弧をそのまま表示したい場合は、`@peaceroad/markdown-it-attrs` を推奨します。strong-ja は属性プラグインを自動登録しません。
+
+たとえば、次の2行を `render()` に渡します。
 
 ```markdown
-- e
-*x*{.ul-style}
+本文
+{.x} text }
 ```
+
+上流版 5.0.1 は2行目全体を属性として取り込みます。旧版の strong-ja で表示されていた `text }` も消えるため、移行時には余分な `}` を含む行を確認してください。
 
 ```html
-<ul>
-<li>e
-<em class="ul-style">x</em></li>
-</ul>
+<p class="x">本文</p>
 ```
 
-strong-jaでは、このケースをローカルに補正せず、依存プラグインとのparityとして扱います。
+改良版 5.0.1-p7d.2 では、2行目が本文に残ります。
+
+```html
+<p>本文
+{.x} text }</p>
+```
+
+`本文 {.a}\n**強調**` でも、上流版は段落にクラスを付け、改良版は `{.a}` を本文に残します。区切り文字を `{%` と `%}` にした場合は、値に `}` を含む `{%#steps title=a}b%}` を上記のリストの属性行に書くと、どちらの版でも `ol` に `id="steps"` と `title="a}b"` が付きます。
+
+**strong-ja による末尾の空白とタブの削除を廃止しました。** `renderInline('foo ')` は末尾の半角空白を保ち、`本文&#32;` と `本文&#9;` の末尾にもそれぞれ空白とタブが残ります。どちらの属性プラグインでも、`Text  {.class}` の属性直前にある半角空白2個のうち1個が残り、`<p class="class">Text </p>` になります。
 
 ### `markdown-it` 15のastral delimiter互換性
 
@@ -490,9 +529,9 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 
 - Type: `boolean`
 - Default: `true`
-- `markdown-it-attrs` を使わない構成では `false` にしてください。
+- `false` にすると、インライン属性の例外を防ぐ処理が無効になり、CJK との併用時に改行を復元する処理が有効になります。
 
-`renderInline('本文\n{.note}')` では、クラスを付ける段落がないため、末尾の `{.note}` を文字列として残します。これにより、どちらの登録順でも `markdown-it-attrs` 5.0.1 が改行直後の属性を処理する際のエラーを防ぎます。`parseInline()` でも同様です。`**例**{.note}` のように強調の直後に書いた属性は、従来どおり強調に付きます。`mditAttrs: false` または `mode: 'compatible'` の場合は、属性プラグインの挙動をそのまま使います。
+`renderInline('本文\n{.note}')` では、クラスを付ける段落がないため、末尾の `{.note}` を文字列として残します。これにより、どちらの登録順でも `markdown-it-attrs` 5.0.1 が改行直後の属性を処理する際に `errorHandler` に通知する `TypeError` を防ぎます。`parseInline()` でも同様です。`**例**{.note}` のように強調の直後に書いた属性は、従来どおり強調に付きます。`mditAttrs: false` または `mode: 'compatible'` の場合は、属性プラグインの挙動をそのまま使います。
 
 ### `postprocess`
 
@@ -508,6 +547,8 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 - Default: `[]`
 - `strong_ja_token_postprocess` より前に置きたい core rule 名を指定します。
 
+並べ替えの対象は、strong-ja の登録時点ですでに存在するルールです。`text_join` は通常の順序のままにしてください。これを先に動かすと、エスケープした星印と本文の星印を区別する情報が失われ、`\*\*[東京](u)\*\*` が `<strong><a href="u">東京</a></strong>` になります。既定の順序では `**<a href="u">東京</a>**` です。順序を変える必要がある場合、`postprocess: false` でこの補正を止められます。
+
 ### `patchCorePush`
 
 - Type: `boolean`
@@ -516,7 +557,19 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 
 ### `markdown-it` の `breaks` 設定について
 
-`breaks` 自体の ON/OFF は `markdown-it` が管理します。このプラグインは `md.options.breaks` を上書きしません。ただし、`cjk_breaks` 併用時の互換処理で softbreak 関連トークンを補正するため、結果として改行表示に影響が出るケースはあります。
+strong-ja は、強調を含む段落で和文と英数字の間の改行を半角空白に置き換える処理を廃止しました。`@peaceroad/markdown-it-cjk-breaks-mod` を併用する場合、改行を取り除くかどうかと句読点の後の空白幅は、そのプラグインの設定に従います。
+
+たとえば、`**強調** こんにちは！\nWorld` の `\n` を通常の改行とすると、出力は次のように変わります。
+
+- 既定では「！」の後に改行が残ります。markdown-it の `breaks: true` を指定すると、残った改行が `<br>` になります。
+- `either: true` では `こんにちは！World` と続きます。
+- `either: true` に `spaceAfterPunctuation: 'half'` を加えると `こんにちは！ World`、`'full'` を加えると `こんにちは！　World` になります。
+
+既定では「！」が空白挿入の対象に含まれ、「。」は対象外です。`either: true` と `spaceAfterPunctuation: 'half'` を併用しても、`*例*文\nabc` は `<em>例</em>文abc`、`*例*文。\nabc` は `<em>例</em>文。abc` になります。
+
+`mditAttrs: false` の場合は、`日\n{.x}` のように和文の後で `{` から始まる行の直前にあった通常の改行を、CJK が削除したときに復元します。`mode: 'compatible'` では復元しません。強制改行や文字参照 `&#10;` が表す改行は復元の対象外です。
+
+`@peaceroad/markdown-it-cjk-breaks-mod` 0.2.1 では、`either: true` と `normalizeSoftBreaks: true` を併用すると、同じ段落に通常の改行がある場合に `&#10;` 由来の改行も消えることがあります。これは CJK 単独でも起きます。
 
 ## 補足
 
@@ -524,6 +577,6 @@ emojiやsymbolだけで英字文脈にある場合は、astral文字であって
 - 同じ `MarkdownIt` instance に対する repeated `.use(...)` は、first-install-wins の no-op として扱います。別の plugin option set を使いたい場合は `MarkdownIt` instance を作り直してください。
 - runtime-effective な上書きキーは plugin オプションとマージされますが、rule 登録順など setup 時点で確定する挙動はレンダー時に切り替えできません。
 - `mode` と `postprocess` は初回 install か per-render override 経由で runtime-effective です。`mditAttrs`、`patchCorePush`、`coreRulesBeforePostprocess` は最初の `.use(...)` 後は setup-time effective のままです。
-- このプラグインはESMで、ピア依存として `markdown-it` の `^15.1.0` が必要です。
+- このプラグインはESMで、ピア依存として `markdown-it` の `^15.2.0` が必要です。今回の検証には 15.2.1 を使いました。
 - Token生成には公開APIの`MarkdownIt.Token` static classを使い、空白判定には実行中parserの`md.utils`を使います。core ruleの調査（`ruler.__rules__`）と`scanDelims` prototype patchには引き続き依存するため、parser内部の変更時は追随が必要になる場合があります。
 - `scanDelims` patch は同一プロセス内で `MarkdownIt` prototype ごとに 1 回だけ適用されます。

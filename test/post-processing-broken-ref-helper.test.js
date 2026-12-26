@@ -159,6 +159,65 @@ export const runBrokenRefHelperTests = () => {
     assert.deepStrictEqual(summarizeTokens(fallbackChildren), summarizeTokens(hookedChildren))
   })
 
+  runCase('literal runs and ambiguous wrappers never trigger a rewrite', () => {
+    const text = content => ({ type: 'text', content })
+    const link = [{ type: 'link_open' }, text('例'), { type: 'link_close' }]
+    const open = { type: 'strong_open', markup: '**' }
+    const close = { type: 'strong_close', markup: '**' }
+    const em = { type: 'em_open', markup: '*' }
+    const end = { type: 'em_close', markup: '*' }
+    const head = text('[**例**文**')
+    for (const [tokens, reason, prefixReads] of [
+      [[head, ...link], 'skip-no-active-signature', 0],
+      [[head, open, close, ...link], 'skip-guard', 0],
+      [[head, close, open, { type: 'code_inline' }, ...link, close], 'skip-guard', 0],
+      [[head, close, open, { type: 'em_open', markup: '_' }, ...link, close], 'skip-guard', 0],
+      [[open, head, close, em, ...link, end], 'skip-guard', 1]
+    ]) {
+      const before = summarizeTokens(tokens)
+      const metrics = {}
+      let reads = 0
+      const hooks = {
+        ensureWrapperPrefixStats () {
+          reads++
+          // An incomplete cache must fall back to the actual enclosing depth.
+          return { strongDepth: [], emDepth: [] }
+        }
+      }
+      const result = runBrokenRefRepairs(tokens, {}, metrics, {}, hooks)
+      assert.strictEqual(result.changed, false)
+      assert.strictEqual(metrics.brokenRefFlow[reason], 1)
+      assert.strictEqual(metrics.brokenRefCandidateFlow['fastpath-dispatch'], undefined)
+      assert.strictEqual(reads, prefixReads)
+      assert.deepStrictEqual(summarizeTokens(tokens), before)
+    }
+  })
+
+  runCase('later passes skip the prefix and report the final state without hooks', () => {
+    const input = '**[a**a**[x*](u)*a** '.repeat(3) + '\n\n[ref]: u'
+    const children = getFirstInlineChildren(input)
+    let reads = 0
+    children.unshift({ type: 'text', get content () {
+      reads++
+      return '先頭の本文'
+    } })
+    const result = runBrokenRefRepairs(children, {})
+    assert.strictEqual(reads, 1)
+    assert.deepStrictEqual(result, { changed: true, ...summarizeBrokenRefSignals(children) })
+  })
+
+  runCase('only actual repair passes contribute to the metrics', () => {
+    const md = new MarkdownIt().use(mditStrongJa, { mode: 'aggressive' })
+    const metrics = {}
+    const input = '**[a**a**[x*](u)*a** '.repeat(3) + '\n\n[ref]: u'
+    const expected = '**[a<strong>a</strong><a href="u">x*</a>*a**'
+    assert.strictEqual(md.render(input, { __strongJaPostprocessMetrics: metrics }),
+      '<p>' + [expected, expected, expected].join(' ') + '</p>\n')
+    assert.deepStrictEqual({ ...metrics.brokenRefPasses }, { budgeted: 3, executed: 3, repaired: 3 })
+    assert.strictEqual(metrics.brokenRefCandidateFlow['guard-passed'], 3)
+    assert.strictEqual(metrics.brokenRefFastPaths['strong-around-link'], 3)
+  })
+
   if (allPass) {
     console.log('Passed broken-ref helper tests.')
   }

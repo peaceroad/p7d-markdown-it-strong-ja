@@ -1,6 +1,6 @@
 import { ensureCoreRuleOrder, deriveOptionInfo } from './src/token-utils.js'
 import { patchScanDelims } from './src/token-core.js'
-import { registerTokenCompat, registerInlineAttrsGuard } from './src/token-compat.js'
+import { registerTokenCompat, registerAttrsGuards } from './src/token-compat.js'
 import { registerTokenPostprocess } from './src/token-postprocess.js'
 
 const DEFAULT_OPTION = {
@@ -21,11 +21,10 @@ const mditStrongJa = (md, option) => {
   const nextOpt = deriveOptionInfo({ ...DEFAULT_OPTION, ...option })
   md.__strongJaTokenOpt = nextOpt
   patchScanDelims(md)
-  registerTokenCompat(md, nextOpt)
-
   registerTokenPostprocess(md, nextOpt)
   ensureCoreRuleOrder(md, nextOpt.coreRulesBeforePostprocess, 'strong_ja_token_postprocess')
-  registerInlineAttrsGuard(md, nextOpt)
+  registerTokenCompat(md, nextOpt)
+  registerAttrsGuards(md, nextOpt)
   md.__strongJaTokenInstalled = true
 
   return md
