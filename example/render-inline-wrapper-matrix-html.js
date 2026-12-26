@@ -5,8 +5,8 @@ import MarkdownIt from 'markdown-it'
 import strongJa from '../index.js'
 
 const MODES = [
+  { key: 'japanese-boundary-guard', label: 'japanese（既定 / japanese-boundary-guard）', opt: { mode: 'japanese' } },
   { key: 'japanese-boundary', label: 'japanese-boundary', opt: { mode: 'japanese-boundary' } },
-  { key: 'japanese-boundary-guard', label: 'japanese-boundary-guard (alias: japanese)', opt: { mode: 'japanese-boundary-guard' } },
   { key: 'aggressive', label: 'aggressive', opt: { mode: 'aggressive' } },
   { key: 'compatible', label: 'compatible', opt: { mode: 'compatible' } }
 ]
@@ -198,7 +198,7 @@ const buildPatternDescription = (mode, pat) => {
 }
 
 const buildPatternTable = (mode, pat) => {
-  let head = '<tr><th>左\\\\右</th>'
+  let head = '<tr><th>左↓<br>右→</th>'
   for (let i = 0; i < CATEGORIES.length; i++) {
     head += `<th>${CATEGORIES[i].label}</th>`
   }
@@ -248,12 +248,12 @@ const buildModeSection = (mode, isOpen) => {
 const buildNaturalnessNotes = () => {
   return `
   <section class="notes">
-    <h3>Naturalness Notes (boundary-focused)</h3>
-    <ul>
-      <li><code>japanese-boundary</code> and <code>japanese-boundary-guard</code>: conservative when English letters or digits touch the marker, while still recovering Japanese/punctuation-side wrappers.</li>
-      <li><code>aggressive</code>: converts almost everything (maximum recovery, higher over-conversion risk).</li>
-      <li><code>compatible</code>: stays closest to markdown-it output (maximum predictability, minimum recovery).</li>
-      <li><code>default (japanese)</code> is an alias of <code>japanese-boundary-guard</code>, so the duplicate row is intentionally omitted.</li>
+    <h3>モードごとの傾向 / Naturalness notes</h3>
+    <ul lang="en">
+      <li>The default mode <code>japanese</code> is an alias for <code>japanese-boundary-guard</code>. They share one set of tables.</li>
+      <li><code>japanese</code> and <code>japanese-boundary</code> tend to preserve literal markers next to ASCII letters and digits.</li>
+      <li><code>aggressive</code> also considers emphasis without Japanese context.</li>
+      <li><code>compatible</code> follows the delimiter rules of markdown-it.</li>
     </ul>
   </section>`
 }
@@ -264,11 +264,11 @@ const buildHtml = (modeData) => {
     sections += buildModeSection(modeData[i], i === 0)
   }
   return `<!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>strong-ja inline wrapper matrix</title>
+  <title>リンクとコードの境界比較 / strong-ja inline wrapper matrix</title>
   <style>
     :root {
       --bg0: #f3f0ea;
@@ -298,7 +298,7 @@ const buildHtml = (modeData) => {
       padding: 24px;
     }
     h1 { margin: 0 0 8px; font-size: 28px; }
-    .lead { margin: 0 0 18px; color: var(--muted); }
+    .lead { margin: 0 0 14px; color: var(--muted); line-height: 1.7; }
     .panel {
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -320,7 +320,6 @@ const buildHtml = (modeData) => {
     .summary thead th {
       background: #f1ece3;
     }
-    .legend-list { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
     .mode-block {
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -330,14 +329,12 @@ const buildHtml = (modeData) => {
     }
     .mode-block > summary {
       cursor: pointer;
-      list-style: none;
       font-weight: 700;
       color: var(--accent);
       padding: 12px 14px;
       border-bottom: 1px solid var(--line);
       background: #f5f9fb;
     }
-    .mode-block > summary::-webkit-details-marker { display: none; }
     .issue-line {
       padding: 12px 14px 0;
       color: var(--muted);
@@ -422,31 +419,21 @@ const buildHtml = (modeData) => {
 </head>
 <body>
   <main>
-    <h1>Inline Wrapper Matrix for strong-ja</h1>
-    <p class="lead">Detailed visual comparison for <code>* / **</code> wrappers around <code>inline code</code> and <code>inline link</code>, with left/right context categories.</p>
+    <h1>リンクとコードの境界比較 / Inline Wrapper Matrix</h1>
+    <p class="lead"><code>*</code> や <code>**</code> で囲んだリンクとコードを比較します。行は星印の左側、列は右側の文字を表します。<br>
+      <strong>Y</strong> は強調が成立した箇所、<strong>−</strong> は星印が残った箇所です。セルにポインターを合わせると、入力と出力 HTML を確認できます。</p>
+
+${sections}
 
     <section class="panel">
-      <h3>How to read</h3>
-      <ul class="legend-list">
-        <li><code>Y</code>: wrapped as <code>&lt;em&gt;</code> or <code>&lt;strong&gt;</code> around code/link.</li>
-        <li><code>-</code>: marker remains literal for that context.</li>
-        <li>Rows are left context, columns are right context.</li>
-        <li>Boundary labels: Japanese / ASCII letter / digit / ASCII punctuation / Japanese punctuation / space.</li>
-        <li>Cell tooltip shows the source and rendered HTML for the exact case.</li>
-      </ul>
-    </section>
-
-    <section class="panel">
-      <h3>Summary (converted cells)</h3>
+      <h3>強調が成立した件数 / Summary (converted cells)</h3>
       <table class="summary">
-        <thead><tr><th>Mode</th><th>Pattern</th><th>Converted</th></tr></thead>
+        <thead><tr><th>モード / Mode</th><th>書き方 / Pattern</th><th>成立件数 / Converted</th></tr></thead>
         <tbody>${buildSummaryRows(modeData)}</tbody>
       </table>
     </section>
 
-    ${buildNaturalnessNotes()}
-
-    ${sections}
+${buildNaturalnessNotes()}
   </main>
 </body>
 </html>`

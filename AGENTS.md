@@ -27,8 +27,8 @@
 - The first successful `.use(mditStrongJa, options)` fixes the installation. Check the installed sentinel before validating options. Later calls for this plugin, even with invalid options, leave the parser unchanged. A failed first validation must leave it reusable.
 - Only `mode` and `postprocess` can change per render. Read own, defined values from `env.__strongJaTokenOpt`. Keep installed settings on `md.__strongJaTokenOpt` and cache resolved overrides on the current parse state. Reuse the installed settings when equivalent. Test switching in both directions with the same parser and reused environment.
 - `mode` defaults to `japanese`, an alias for `japanese-boundary-guard`. This mode and `japanese-boundary` require Japanese context. `aggressive` skips that check. `compatible` delegates delimiter handling to markdown-it and bypasses repairs and compatibility edits.
-- `postprocess: false` skips the runtime repair pass. Delimiter handling and registration still apply. Use `é**[東京](u)**é` to test the switch in the default mode. Its markers remain literal until the repair pass.
-- `coreRulesBeforePostprocess` moves already registered names ahead of `strong_ja_token_postprocess` at setup, even with postprocessing disabled. Test trimmed, duplicate and missing names, and inspect the resulting order.
+- `postprocess: false` skips the runtime repair pass. Delimiter handling and registration still apply. Use `é**[東京](u)**é` to test the switch in the default mode. Its markers remain literal until the repair pass. Disabling either markdown-it `emphasis` rule also skips the repair pass.
+- `coreRulesBeforePostprocess` moves already registered names ahead of `strong_ja_token_postprocess` at setup, even with postprocessing disabled. Test trimmed, duplicate and missing names, and inspect the resulting order. Moving `text_join` earlier loses escape information before link and code repairs.
 - `mditAttrs` defaults to true. Setting it to false disables attrs integration and registers softbreak restoration. Only this latter setup can wrap `md.core.ruler.push`. With `patchCorePush` enabled (default), late `cjk_breaks` pushes move restoration after that rule. Check both registration orders and enable/disable after the first render. The compiled rule chain is the cache key for CJK rule activity.
 
 ## Inline parsing and compatibility
@@ -41,7 +41,7 @@
 - Exercise both attrs registration orders with `errorHandler` enabled. Check `本文\n{.note}` with block and inline rendering, plus `**例**{.note}`. HTML alone can hide a caught exception. When upgrading attrs, retest the unguarded case before removing the workaround.
 
 ## Postprocess Notes
-- Repair known emphasis patterns around existing links. Preserve markdown-it's reference resolution, original labels and metadata.
+- Postprocessing can wrap existing links and inline code in strong emphasis. In Japanese modes, code promotion checks for Japanese text outside code and link labels. Link promotion can use the label. Both preserve markdown-it's reference resolution, original labels and metadata.
 - Check the current inline content for `*` before accessing children. Earlier core rules may inject a marker absent from `state.src`. The pre-scan records literal `**` in text for link or code promotion, emphasis and wrapper balance, links, code and any required Japanese context.
 - Keep repairs token-only. Never reparse the segment or reconstruct a rejected reference from `env.references`. The host accounts for reference links and images against a shared expansion budget.
 - Broken-ref repair requires brackets, a link pair and reference definitions. Cache reference presence on core state. Share inline facts across activation, broken-ref repair and emphasis repair.
@@ -49,7 +49,7 @@
 - The two broken-ref matchers in `fastpaths.js` validate the token sequence and pass the link opening index to the corresponding rewrite. Keep the markup and nested-emphasis checks in the rewrite. Metrics distinguish an absent signature, a rejected match and a successful edit.
 - Keep the fast-path names `strong-around-link` and `leading-close-then-inner-strong-before-link` synchronized with the roster fixtures. Preserve empty text tokens and metadata when moving wrappers.
 - Apply broken-ref repairs only to asterisk emphasis. Preserve ambiguous underscore-heavy ranges as parsed.
-- Strong-run gating ignores noise patterns (`** **`, `***`, `****`) and prefers text-neighbored `**` runs.
+- Both broken-ref patterns require an asterisk `strong_open` or `strong_close` token in the candidate range. Literal `**` alone cannot activate these repairs.
 - In `mode: japanese-boundary`/`japanese-boundary-guard`, inline segments without Japanese context skip postprocess rewriting.
 - Broken-segment repair still expands end range to close outstanding inline wrapper pairs (`*_open/*_close`) so unresolved collapsed refs with inline links do not leave orphan `</strong>`/`</em>` tags.
 - Postprocess sanitizes unmatched `strong/em` tokens back to literal `*`/`**` text in repaired or pre-scan-flagged segments to avoid malformed HTML tags on extreme malformed inputs.
@@ -58,18 +58,18 @@
 
 ## Performance and token safety
 
-- Link promotion keeps a local map of original pairs. Only the unvisited suffix may use the cumulative length shift to translate indexes. This relies on preserving all links and visiting them in order. Invalidate shared caches on each splice. Successive edits can share a text token, so keep the link and code cursor rules separate.
-- Probe for a broken tail before the first repair pass. Compute the remaining budget only after a successful edit. Share the range scan for text markers, strong runs and wrapper imbalance. Build prefix depths lazily only for close-only ranges that need context before the range. Keep fallback hooks equivalent and refresh final signals after bounded exits.
+- Link and code promotion read original token indexes and buffer edits in order. Only the unused tail of a shared text token can open the next span. `writeExpandedRange` writes back into the same children array and moves the suffix at most once. Promotion invalidates derived caches once after the write.
+- The first broken-ref pass tries to repair a candidate immediately. Only a successful edit triggers a count of the remaining candidates. Both paths use the same range checks for markers, asterisk strong tokens and wrapper imbalance. Build prefix depths lazily for unmatched closing tokens that need earlier context. Keep fallback hooks equivalent and refresh final signals after bounded exits.
 - Rebuild levels from the earliest edited index, falling back to a full rebuild when unknown. Closing tokens decrement the depth before assignment. A preceding close already has the following sibling's depth. Preserve maps where available. Range maps do not capture every source position.
-- Compatibility rules use raw-source checks for newlines and braces. CJK spacing starts at the first break candidate and requires emphasis. Allocate replacement strings only for Japanese-to-ASCII newlines that actually change.
+- CJK controls soft break removal and punctuation spacing, including in paragraphs with emphasis. With `mditAttrs: false` outside `compatible`, strong-ja records actual soft breaks after Japanese text before a line starting with `{`. Only those breaks removed by CJK are restored. Hard breaks and line feeds decoded from `&#10;` are excluded.
 - The Japanese classifier covers Hiragana, Katakana, Han and selected punctuation and fullwidth ranges. Postprocessing skips the ASCII prefix of text and inline code before applying this classifier. Check content changes, emoji, astral Han and isolated surrogates.
-- Keep leading-star opener searches inside their link. A second `em_close` before the opener rules out a flat span. The trailing strong repair requires nested emphasis and rejects intervening strong tokens.
+- Moving an emphasis opener inside a link requires balanced wrappers on both sides. Soft breaks, hard breaks and raw inline HTML stop the move. The trailing strong repair requires nested emphasis and rejects intervening strong tokens.
 - Pattern-based repairs depend on the host's token structure. Compare HTML, token levels, maps, metadata, metrics and parser call counts when optimizing. Separate deterministic access counts from timing assertions.
 
 ## Tests & Bench
 - Tests: `npm test`
 - Full regression: `npm run test:all`
-- Readme parity only: `npm run test:readme`
+- `npm run test:readme` checks `test/readme-mode.txt`. `node example/compare-emphasis.js` checks the Markdown and HTML pairs in `example/emphasis-boundaries.md` and compares `compatible` with plain markdown-it.
 - Map diagnostics: `npm run test:map` (reports structural diffs separately from map-quality regressions/improvements; pass `-- --show-structural` to inspect benign structural-only rewrites)
 - Postprocess perf bench: `npm run bench:postprocess` (malformed corpus; compares mode + `postprocess` on/off).
 - Postprocess release gate: `npm run test:postprocess-gate` (postprocess suites + deterministic analyzer checks in one command).
@@ -82,7 +82,7 @@
 - Emphasis metrics lock: `node test/post-processing-emphasis-metrics.test.js` (locks representative `emphasisFixers.*` plus `emphasisSanitize.*` metrics hits through render-time postprocess flow).
 - Link-helper lock: `node test/post-processing-link-helper.test.js` (checks link pairing, reference resolution, shared expansion limits, metadata and map preservation).
 - Postprocess case-file tests share parser utility: `test/post-processing/case-file-utils.js` (`parseCaseSections`).
-- `node test/post-processing-noop.test.js` checks marker-free paragraphs, injected inline content, reads on 200 balanced links and inspections of the last of 160 promoted links.
+- `node test/post-processing-noop.test.js` checks marker-free paragraphs, injected inline content, reads on 200 balanced links and inspections of the last of 160 promoted links. It also counts indexed writes for dense link and code promotion and repeated emphasis repairs.
 - Fail-safe matrix: `node test/post-processing.test.js` validates skip/fail-closed paths and checks no-extra-call conditions via `md.inline.parse` delta (`postprocess:true/false`).
 - Compatible parity: `test/compatible-parity.test.js` asserts `mode: compatible` output equals plain `markdown-it` under the same plugin stacks used by fixtures.
 - markdown-it 15 contract: `test/markdown-it-v15-contract.test.js` locks public `Token`, utility access, reference metadata, image alt, linkify, entities, and compatible-mode parity.
@@ -94,6 +94,6 @@
 - Fast-path activity probe: `npm run analyze:fastpath -- --count <count> --seed <fixed-seed> --mode <mode>` (aggregates `brokenRefFastPaths`/`tailFastPaths`/`brokenRefFlow`/`brokenRefCandidateFlow`/`brokenRefPasses`/`emphasisFixers`/`emphasisSanitize`).
 - Use `npm run bench:isolated -- --corpus prose --runs 12 --warmup 20 --iterations 100 --baseline ./index.js` to measure same-version variation on 160 paragraphs (10,720 UTF-16 code units). For a change comparison, point `--baseline` to the other entry point with matching host dependencies. Use `--include-off` for the additional postprocess-disabled cases.
 - Workers run sequentially in alternating order for each pair. Read `paired` as the median of per-pair percentage changes and `range` as the minimum and maximum. Separate medians can give a different ratio. Check the sign across independent runs before reporting small changes.
-- Distinguish `prose` from `noop`, `normal`, `malformed` and `scan`. Repeat `é**[東京](u)** ` in one paragraph for dense link promotions. Keep timing claims specific to the measured input.
+- The `dense` corpus repeats `é**[東京](u)** ` in one paragraph. Compare it separately from `prose`, `noop`, `normal`, `malformed` and `scan`. Keep timing claims specific to the measured input.
 - `npm run bench:scan` targets delimiter scanning. `node test/material/performance_compare.mjs ../../index.js 500 3` runs the legacy mixed-input benchmark.
 

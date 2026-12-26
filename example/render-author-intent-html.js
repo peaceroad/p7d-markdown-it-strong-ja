@@ -6,7 +6,7 @@ import mditStrongJa from '../index.js'
 
 const MODES = [
   { key: 'japanese-boundary', label: 'japanese-boundary', opt: { mode: 'japanese-boundary' } },
-  { key: 'japanese-boundary-guard', label: 'japanese-boundary-guard (default alias: japanese)', opt: { mode: 'japanese-boundary-guard' } },
+  { key: 'japanese-boundary-guard', label: 'japanese（既定 / default）', opt: { mode: 'japanese-boundary-guard' } },
   { key: 'aggressive', label: 'aggressive', opt: { mode: 'aggressive' } },
   { key: 'compatible', label: 'compatible / markdown-it', opt: { mode: 'compatible' } }
 ]
@@ -64,6 +64,7 @@ const parseCases = (content) => {
         pushCurrent()
         current = {
           name: tag.slice(4).trim() || `case-${cases.length + 1}`,
+          title: '',
           intent: '',
           preferredRaw: '',
           acceptableRaw: '',
@@ -72,7 +73,7 @@ const parseCases = (content) => {
         }
         continue
       }
-      if (lower === 'intent') currentField = 'intent'
+      if (lower === 'title' || lower === 'intent') currentField = lower
       else if (lower === 'preferred') currentField = 'preferredRaw'
       else if (lower === 'acceptable') currentField = 'acceptableRaw'
       else if (lower === 'focus') currentField = 'focus'
@@ -144,9 +145,9 @@ const sortRenderedModes = (renderedModes) => {
 }
 
 const buildModeBadge = (role) => {
-  if (role === 'preferred') return '<span class="badge preferred">Preferred</span>'
-  if (role === 'acceptable') return '<span class="badge acceptable">Acceptable</span>'
-  return '<span class="badge neutral">Compare</span>'
+  if (role === 'preferred') return '<span class="badge preferred">推奨 / Preferred</span>'
+  if (role === 'acceptable') return '<span class="badge acceptable">許容 / Acceptable</span>'
+  return '<span class="badge neutral">比較 / Compare</span>'
 }
 
 const buildModeChips = (modeKeys, fallback = '-') => {
@@ -187,6 +188,10 @@ let caseIndexHtml = ''
 for (let i = 0; i < cases.length; i++) {
   const testCase = cases[i]
   const caseId = slugify(testCase.name, i)
+  const name = escapeHtml(testCase.name)
+  const title = testCase.title
+    ? `${escapeHtml(testCase.title)} <span class="case-name" lang="en">${name}</span>`
+    : name
   const markdownItHtml = markdownIt.render(testCase.markdown)
   const renderedModes = MODES.map((mode) => {
     const html = modeRenderers[mode.key].render(testCase.markdown)
@@ -213,18 +218,17 @@ for (let i = 0; i < cases.length; i++) {
   }
   const rendered = sortRenderedModes(renderedModes)
 
-  const preferredLabels = testCase.preferred.map((key) => {
-    const mode = MODES.find((candidate) => candidate.key === key)
-    return mode ? mode.label : key
-  }).join(', ') || '-'
+  const preferredLabels = testCase.preferred.map((key) =>
+    key === 'japanese-boundary-guard' ? 'japanese' : key
+  ).join(', ') || '-'
 
   caseIndexHtml += `
         <li>
           <a href="#${escapeAttr(caseId)}">
             <span class="case-index-no">${i + 1}</span>
             <span class="case-index-main">
-              <span class="case-index-title">${escapeHtml(testCase.name)}</span>
-              <span class="case-index-meta">Preferred: ${escapeHtml(preferredLabels)}</span>
+              <span class="case-index-title">${title}</span>
+              <span class="case-index-meta">推奨 / Preferred　${escapeHtml(preferredLabels)}</span>
             </span>
           </a>
         </li>`
@@ -233,31 +237,34 @@ for (let i = 0; i < cases.length; i++) {
   <section class="case" id="${escapeAttr(caseId)}">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case ${i + 1}</p>
-        <h2>${escapeHtml(testCase.name)}</h2>
+        <p class="eyebrow">ケース / Case ${i + 1}</p>
+        <h2>${title}</h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
+        <h3>執筆者の意図 / Author intent</h3>
         <p>${escapeHtml(testCase.intent)}</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
+        <h3>推奨 / Preferred</h3>
         <div class="mode-chip-row">${buildModeChips(testCase.preferred)}</div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row">${buildModeChips(testCase.acceptable)}</div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
+        <h3>確認のポイント / Focus</h3>
         <p>${escapeHtml(testCase.focus)}</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">${escapeHtml(testCase.markdown)}</pre>
     </div>
     <div class="grid">${rendered.map((mode) => `
@@ -266,12 +273,12 @@ for (let i = 0; i < cases.length; i++) {
           <div class="title-row">
             <h3>${escapeHtml(mode.label)}</h3>
             <div class="badges">
-              ${buildModeBadge(mode.role)}${mode.role !== 'preferred' && mode.preferredOutputMatch ? '\n              <span class="badge output-match">Same output as preferred</span>' : ''}
-              <span class="badge ${mode.sameAsMarkdownIt ? 'same' : 'diff'}">${mode.sameAsMarkdownIt ? 'Same as markdown-it' : 'Diff from markdown-it'}</span>
+              ${buildModeBadge(mode.role)}${mode.role !== 'preferred' && mode.preferredOutputMatch ? '\n              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>' : ''}
+              <span class="badge ${mode.sameAsMarkdownIt ? 'same' : 'diff'}">${mode.sameAsMarkdownIt ? '標準と一致 / Same as markdown-it' : '標準と異なる / Diff from markdown-it'}</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">${escapeHtml(mode.html)}</pre>
           </details>
         </header>
@@ -295,7 +302,7 @@ const html = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Author Intent Cases</title>
+  <title>執筆者の意図と強調の比較 / Author Intent Cases</title>
   <style>
     :root {
       --bg: #f7f7f5;
@@ -325,12 +332,22 @@ const html = `<!doctype html>
     main { max-width: 1280px; margin: 0 auto; padding: 18px; }
     h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
     h2, h3 { line-height: 1.35; }
+    h1 small, h2 small { font-size: 0.7em; font-weight: 500; color: var(--muted); margin-left: 6px; }
+    .panel h2 { margin: 0 0 8px; font-size: 20px; }
+    .case-name {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
     .lead { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 12px;
+      margin: 12px 0 16px;
     }
     .toolbar button {
       border: 1px solid var(--line);
@@ -388,7 +405,7 @@ const html = `<!doctype html>
     }
     .case-index a:hover {
       border-color: #9ca3af;
-      background: #fff;
+      background: #f7fafc;
     }
     .case-index-no {
       display: inline-grid;
@@ -408,13 +425,14 @@ const html = `<!doctype html>
     }
     .case-index-title {
       overflow-wrap: anywhere;
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
       line-height: 1.35;
     }
     .case-index-meta {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
       line-height: 1.35;
     }
     .case-header {
@@ -432,16 +450,16 @@ const html = `<!doctype html>
       color: var(--muted);
       font-size: 12px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.04em;
     }
-    .top-link {
+    .case-links { display: flex; gap: 16px; }
+    .case-links a {
       color: var(--muted);
       font-size: 12px;
       text-decoration: none;
       white-space: nowrap;
     }
-    .top-link:hover { color: #111827; text-decoration: underline; }
+    .case-links a:hover { color: #111827; text-decoration: underline; }
     .intent-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.3fr) minmax(180px, 0.7fr) minmax(180px, 0.7fr);
@@ -461,8 +479,7 @@ const html = `<!doctype html>
       margin: 0 0 4px;
       color: #374151;
       font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-weight: 700;
     }
     .intent-card p {
       margin: 0;
@@ -495,6 +512,12 @@ const html = `<!doctype html>
       grid-template-rows: auto 1fr;
       gap: 6px;
     }
+    @supports (grid-template-rows: subgrid) {
+      .mode-card {
+        grid-row: span 2;
+        grid-template-rows: subgrid;
+      }
+    }
     .mode-card.role-preferred {
       border-color: var(--preferred-line);
       background: var(--preferred-bg);
@@ -521,16 +544,16 @@ const html = `<!doctype html>
       margin: 6px 0 0;
     }
     .html-toggle summary {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      display: list-item;
+      list-style-position: inside;
+      width: fit-content;
       padding: 2px 8px;
       border: 1px solid rgba(0, 0, 0, 0.14);
       border-radius: 999px;
       background: #fff;
       white-space: nowrap;
     }
-    .html-toggle pre {
+    .html-toggle pre.source {
       margin-top: 8px;
     }
     .badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -541,6 +564,7 @@ const html = `<!doctype html>
     }
     .mode-chip {
       display: inline-flex;
+      overflow-wrap: anywhere;
       align-items: center;
       border: 1px solid #cbd5e1;
       border-radius: 999px;
@@ -654,40 +678,36 @@ const html = `<!doctype html>
 </head>
 <body>
   <main id="top">
-    <h1>Author-Intent Naturalness Cases</h1>
-    <p class="lead">タグ数や markdown-it 差分だけではなく、「この入力で書き手がどこを強調したかったか」を明示したケースを並べて見るための example です。</p>
-    <p class="lead">このページは自動採点ページではありません。Preferred / Acceptable は、mode を見比べるための編集上の仮説です。Preferred count はコーパスの注釈分布であり、mode の精度ではありません。</p>
-    <p class="lead">Preferred-output coverage は、各 mode の実際の HTML が、そのケースで Preferred に指定した mode の HTML と一致した件数です。同じ出力になる mode を同点として扱います。</p>
-    <p class="lead">同じ Markdown に相反する intent を与えた same-source ambiguity group: ${sameSourceAmbiguityCount}。入力だけを使う決定的な parser は、その group の両方を同時には満たせません。</p>
-    <p class="lead">single-sentence だけでなく、同一段落内の multi-sentence case も含めています。sentence-boundary stop や local repair が後続文に spillover しないかを見るためです。</p>
-    <div class="toolbar" aria-label="Display controls">
-      <button type="button" data-toggle-html="open">Open all HTML source</button>
-      <button type="button" data-toggle-html="close">Close all HTML source</button>
+    <h1>執筆者の意図と強調の比較 <small lang="en">Author-Intent Naturalness Cases</small></h1>
+    <p class="lead">執筆者が強調したい範囲と、各モードで実際に強調される範囲を見比べます。<a href="#index">ケース一覧 / Case index</a> から各例に移動できます。</p>
+    <div class="toolbar" aria-label="表示の切り替え / Display controls">
+      <button type="button" data-toggle-html="open">HTML をすべて開く / Open all HTML source</button>
+      <button type="button" data-toggle-html="close">HTML をすべて閉じる / Close all HTML source</button>
     </div>
 
     <section class="panel">
-      <h2>How to use</h2>
+      <h2>見方 <small lang="en">How to use</small></h2>
       <ul class="notes">
-        <li>まず <strong>Intent</strong> と <strong>Focus</strong> を読み、そのあと上から順に mode の見た目を比較する。</li>
-        <li>Preferred は「このケースで一番自然に見えてほしい mode」、Acceptable は妥協可能な mode を示す。</li>
-        <li>Preferred count の大小だけで default を決めない。同じ HTML を出す mode は Preferred-output coverage で同点として読む。</li>
-        <li>迷うケースは削らずに残し、Preferred / Acceptable を見直して corpus 側に判断の揺れを蓄積する。</li>
-        <li>同一段落の複数文ケースは重要だが、段落をまたぐケースは inline scope が切れるため優先度を下げてよい。</li>
+        <li>既定の <code>japanese</code> は <code>japanese-boundary-guard</code> と同じモードです。</li>
+        <li>「執筆者の意図」と「確認のポイント」を読んでから、入力した Markdown と各モードの出力を見比べてください。</li>
+        <li>意図に最も合うと考えたモードを「推奨」、ほかに受け入れられるモードを「許容」としています。標準の出力は、プラグインを使わない markdown-it の結果です。</li>
+        <li>同じ入力に異なる意図を設定した組み合わせが ${sameSourceAmbiguityCount} 組あります。複数の文がある例では、前の文の星印が次の文に影響しないかも確認できます。</li>
+        <li>「推奨と同じ出力」は、推奨モードと HTML が一致した件数です。複数のモードが同じ結果を出せば、それぞれに数えます。集計はこの例だけを対象としています。</li>
       </ul>
       <table class="summary-table">
-        <thead><tr><th>Mode</th><th>Assigned preferred count</th><th>Preferred-output coverage</th></tr></thead>
+        <thead><tr><th>モード / Mode</th><th>推奨に選んだ件数 / Assigned preferred count</th><th>推奨と同じ出力 / Preferred-output coverage</th></tr></thead>
         <tbody>${summaryRows}</tbody>
       </table>
     </section>
 
-    <section class="panel">
-      <h2>Case index</h2>
-      <p class="lead">各ケースへ直接移動できます。まずケース名と Preferred を見て、気になる入力だけ開いて確認してください。</p>
+    <section class="panel" id="index">
+      <h2>ケース一覧 <small lang="en">Case index</small></h2>
+      <p class="lead">見出しを選ぶと、該当するケースの入力と出力に移動します。</p>
       <ol class="case-index">${caseIndexHtml}
       </ol>
     </section>
 
-    ${caseHtml}
+${caseHtml}
   </main>
   <script>
     document.querySelectorAll('[data-toggle-html]').forEach((button) => {

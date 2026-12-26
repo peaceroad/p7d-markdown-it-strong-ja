@@ -447,8 +447,8 @@ const html = `<!doctype html>
     .badge.diff { background: #fffbeb; color: var(--diff); border: 1px solid #fde68a; }
     details { margin-bottom: 12px; }
     summary { cursor: pointer; color: #374151; }
-    .grid { display: grid; grid-template-columns: repeat(4, minmax(320px, 1fr)); gap: 12px; overflow-x: auto; }
-    article { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #fff; min-width: 320px; }
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(260px, 1fr)); gap: 12px; overflow-x: auto; }
+    article { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #fff; min-width: 0; overflow-wrap: anywhere; }
     article h3 { margin: 0 0 8px 0; font-size: 14px; }
     .controls { margin: 0 0 16px 0; }
     .controls button { border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 14px; }

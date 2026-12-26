@@ -1,21 +1,24 @@
-# Example Evaluation Notes
+# strong-ja の作例とモード別の比較
 
-この `example/` は、`mixed-ja-en-stars-mode.txt` を元に各モードの出力を比較し、  
-「入力時の直感」と「出力の自然さ」を確認するためのディレクトリです。
+[強調の範囲を入力と出力で確かめる](emphasis-boundaries.md)には、リンク内の通常の改行と強制改行、取り消し線、入れ子、コード、参照リンクなど14件の作例があります。
 
-## Files
+リポジトリのルートで次のコマンドを実行すると、[比較スクリプト](compare-emphasis.js)が各例の Markdown を変換し、掲載した HTML と照合します。
 
-- `mixed-ja-en-stars-mode.txt`: 比較用 Markdown ケース（現在 8 ケース）
-- `render-mode-html.js`: 比較 HTML 生成スクリプト
-- `mixed-ja-en-stars-mode.html`: 生成済み可視化結果
-- `author-intent-cases.txt`: author-intent 付き自然さ確認コーパス（人手評価向け）
-- `render-author-intent-html.js`: author-intent コーパスの比較 HTML 生成スクリプト
-- `author-intent-cases.html`: 上記コーパスの生成済み可視化結果
-- `render-inline-wrapper-matrix-html.js`: `* / **` と `inline code/link` の境界マトリクス可視化スクリプト
-- `inline-wrapper-matrix.html`: 上記マトリクスの生成済み可視化結果
-  - 注: `default(japanese)` は `japanese-boundary-guard` のエイリアスなので、重複表示を避けるため matrix 本体では省略
+```sh
+node example/compare-emphasis.js
+```
 
-## How To Regenerate
+各例について、既定の `japanese` の出力と、結果が異なる設定の出力を表示します。`compatible` が素の `markdown-it` と同じ HTML を返すことも確認します。
+
+## モード別の比較資料
+
+手元の HTML ファイルをブラウザーで開くと、モードごとの出力を並べて確認できます。
+
+- [日英混在文の比較](mixed-ja-en-stars-mode.html)では、[8件の入力](mixed-ja-en-stars-mode.txt)について、強調タグの数と本文に残る `*` の数を比べます。
+- [執筆者の意図と出力の比較](author-intent-cases.html)では、[16件の入力と想定した意図](author-intent-cases.txt)について、望ましいとした出力と各モードの出力を照合します。
+- [リンクとコードの境界の比較](inline-wrapper-matrix.html)では、リンクやコードの前後の文字と強調記号の組み合わせを確認できます。最初に既定の `japanese`（`japanese-boundary-guard`）が開きます。ほかのモードも見出しから開いて比較できます。
+
+### 比較用の HTML を再生成する
 
 ```bash
 node example/render-mode-html.js
@@ -46,6 +49,7 @@ node example/render-inline-wrapper-matrix-html.js
 
 各ケースは次の情報を持ちます。
 
+- `title` は一覧と各ケースに表示する日本語の見出しです。省略すると `[case ...]` の名前を使います。
 - `intent`: その入力で書き手が何を強調したかったか
 - `preferred`: その意図に最も合うと考えるモード
 - `acceptable`: 妥協可能なモード
@@ -65,21 +69,21 @@ node example/render-inline-wrapper-matrix-html.js
 
 現在の `author-intent-cases.txt` は 16 ケースです。
 
-Assigned preferred count:
+各モードをそのケースの推奨モードに選んだ件数
 
-- `japanese-boundary-guard`: preferred `12`
-- `japanese-boundary`: preferred `3`
-- `compatible`: preferred `1`
-- `aggressive`: preferred `0`
+- `japanese-boundary-guard` は12件
+- `japanese-boundary` は3件
+- `compatible` は1件
+- `aggressive` は0件
 
-Preferred-output coverage:
+各モードの HTML がそのケースの推奨モードの HTML と一致した件数
 
 - `japanese-boundary-guard`: `13/16`
 - `japanese-boundary`: `12/16`
 - `aggressive`: `9/16`
 - `compatible`: `8/16`
 
-## 強調の範囲を読んで確認した結果（0.11.0）
+## 強調の範囲を読んで確認した結果
 
 日本語の本文では、既定の `japanese`（`japanese-boundary-guard`）を推奨します。判断の決め手は、強調したい語句の前後にある助詞や次の文が、普段どおりに読めることです。
 
@@ -94,7 +98,9 @@ Preferred-output coverage:
 - [閉じ忘れの例](mixed-ja-en-stars-mode.txt#L27)では、冒頭の `**非常に多彩です。` から、別の文の「職人の技」の直前まで太字が続きます。日本語の句点で強調が必ず閉じるわけではありません。
 - [リンクとコードの境界](inline-wrapper-matrix.html)では、`menu**[ramen](url)**と` のリンクは太字になりません。英字と星印の間に空白を入れた `menu **[ramen](url)**と` なら太字になります。
 
-16件で既定と `japanese-boundary` の差は1件です。同じ `日本語です。* English* です。` に正反対の意図を与えた2件もあります。入力だけから判別できない場合は、英語の前の空白を手掛かりに変換を控える方針を維持します。
+各ケースで望ましいとした HTML に一致したのは、既定の `japanese` が16件中13件、`japanese-boundary` が12件で、差は1件です。両モードの出力を直接比べると、16件中7件で HTML が異なります。
+
+ケース2と3では、同じ `日本語です。* English* です。` に正反対の意図を設定しています。入力だけでは意図を判別できないため、既定では英語の前の空白を手掛かりに変換を控えます。
 
 ## `japanese-boundary-guard` を超える候補
 
@@ -104,7 +110,7 @@ Preferred-output coverage:
 - code/link wrapper を含むが、開閉 marker が局所的に対になっている
 - `***` 以上の複合 run や両側空白の区間は従来どおり strict に保つ
 
-この方針なら、`* English craft*という...` や `* \`umami\`*を...` を救済しつつ、`* English* です` のような独立断片を抑制できる可能性があります。
+この方針なら、`* English craft*という...` や ``* `umami`*を...`` を救済しつつ、`* English* です` のような独立断片を抑制できる可能性があります。
 
 ただし、現段階では default として実装しません。
 
@@ -147,26 +153,14 @@ Preferred-output coverage:
 要するに、次に必要なのは「実装ロジックをすぐ大きく変えること」ではなく、  
 **author-intent 付きのサンプルを増やして、自然さの判断材料を蓄積すること** です。
 
-## モード仕様（実装上）
+## モードの違い
 
-- `compatible`
-  - `markdown-it` の delimiter 判定をそのまま使う
-  - 日本語向け局所補助をしない
-  - link/ref の postprocess 補正をしない
-- `japanese-boundary`
-  - baseline-first（`markdown-it` 判定を土台）
-  - 日本語文脈がある `*` 近傍のみ局所補助
-  - link/ref の postprocess 補正あり
-- `japanese-boundary-guard`（`japanese` の実体）
-  - `japanese-boundary` の仕様を含む
-  - `* English*` など「半角スペース隣接 + ASCII 開始」の過変換を抑制
-  - このガードは `*` 本数（`*`, `**`, `***`...）に依存せず適用
-- `aggressive`
-  - 先頭側の回復を最も積極化
-  - link/ref の postprocess 補正あり
-  - 回復量は増えるが過変換リスクも増える
+- `compatible` は `markdown-it` の開閉判定を使い、強調の後処理を行いません。
+- `japanese-boundary` は、日本語の近くで `*` の開閉条件を緩め、リンクやインラインコードの周囲で強調の範囲を補正します。
+- `japanese-boundary-guard`（既定の `japanese`）は、さらに `* English*` などの空白のあとに英数字が続く場合に変換を控えます。
+- `aggressive` は日本語の有無を問わず、開閉判定や後処理の補正を行います。
 
-## 現在の集計（このサンプル 8 ケース）
+## 日英混在文8件の集計
 
 - `compatible`
   - `markdown-it` 一致: `8/8`
@@ -189,7 +183,7 @@ Preferred-output coverage:
 
 - この数字は **example corpus 限定** です。全体品質の絶対値ではなく、モード差の傾向をみる指標です。
 
-## モード別評価
+## 日英混在文8件でのモード別評価
 
 ### compatible
 
@@ -233,13 +227,13 @@ Preferred-output coverage:
 - 向く用途:
   - 壊れ入力をできるだけタグ化したいバッチ変換
 
-## 現行の主な課題
+## 評価の限界と関連資料
 
-- postprocess は strict token-only 化済み（runtime の reparse fallback なし）
-- 未知の malformed 入力は fail-safe で非変換（壊すより残す）
-- author-intent corpus は追加済みだが、まだ小さな curated set であり、独立した holdout はない
-- mode default の判断記録は `docs/note-mode-default.md` を参照
-- 実装詳細は `docs/note-post-processing.md`、移行ログは `docs/note-post-processing-dev-log.md` を参照
+執筆者の意図を付けた16件は、モードを検討するために選んだ例です。調整に使っていない独立した事例での評価はまだ行っていません。
+
+- [既定モードの選定理由](../docs/note-mode-default.md)
+- [後処理の実装](../docs/note-post-processing.md)
+- [後処理の移行記録](../docs/note-post-processing-dev-log.md)
 
 ## テストとの対応
 

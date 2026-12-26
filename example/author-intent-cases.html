@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Author Intent Cases</title>
+  <title>執筆者の意図と強調の比較 / Author Intent Cases</title>
   <style>
     :root {
       --bg: #f7f7f5;
@@ -33,12 +33,22 @@
     main { max-width: 1280px; margin: 0 auto; padding: 18px; }
     h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
     h2, h3 { line-height: 1.35; }
+    h1 small, h2 small { font-size: 0.7em; font-weight: 500; color: var(--muted); margin-left: 6px; }
+    .panel h2 { margin: 0 0 8px; font-size: 20px; }
+    .case-name {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
     .lead { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 12px;
+      margin: 12px 0 16px;
     }
     .toolbar button {
       border: 1px solid var(--line);
@@ -96,7 +106,7 @@
     }
     .case-index a:hover {
       border-color: #9ca3af;
-      background: #fff;
+      background: #f7fafc;
     }
     .case-index-no {
       display: inline-grid;
@@ -116,13 +126,14 @@
     }
     .case-index-title {
       overflow-wrap: anywhere;
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
       line-height: 1.35;
     }
     .case-index-meta {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
       line-height: 1.35;
     }
     .case-header {
@@ -140,16 +151,16 @@
       color: var(--muted);
       font-size: 12px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.04em;
     }
-    .top-link {
+    .case-links { display: flex; gap: 16px; }
+    .case-links a {
       color: var(--muted);
       font-size: 12px;
       text-decoration: none;
       white-space: nowrap;
     }
-    .top-link:hover { color: #111827; text-decoration: underline; }
+    .case-links a:hover { color: #111827; text-decoration: underline; }
     .intent-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.3fr) minmax(180px, 0.7fr) minmax(180px, 0.7fr);
@@ -169,8 +180,7 @@
       margin: 0 0 4px;
       color: #374151;
       font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-weight: 700;
     }
     .intent-card p {
       margin: 0;
@@ -203,6 +213,12 @@
       grid-template-rows: auto 1fr;
       gap: 6px;
     }
+    @supports (grid-template-rows: subgrid) {
+      .mode-card {
+        grid-row: span 2;
+        grid-template-rows: subgrid;
+      }
+    }
     .mode-card.role-preferred {
       border-color: var(--preferred-line);
       background: var(--preferred-bg);
@@ -229,16 +245,16 @@
       margin: 6px 0 0;
     }
     .html-toggle summary {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      display: list-item;
+      list-style-position: inside;
+      width: fit-content;
       padding: 2px 8px;
       border: 1px solid rgba(0, 0, 0, 0.14);
       border-radius: 999px;
       background: #fff;
       white-space: nowrap;
     }
-    .html-toggle pre {
+    .html-toggle pre.source {
       margin-top: 8px;
     }
     .badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -249,6 +265,7 @@
     }
     .mode-chip {
       display: inline-flex;
+      overflow-wrap: anywhere;
       align-items: center;
       border: 1px solid #cbd5e1;
       border-radius: 999px;
@@ -362,42 +379,38 @@
 </head>
 <body>
   <main id="top">
-    <h1>Author-Intent Naturalness Cases</h1>
-    <p class="lead">タグ数や markdown-it 差分だけではなく、「この入力で書き手がどこを強調したかったか」を明示したケースを並べて見るための example です。</p>
-    <p class="lead">このページは自動採点ページではありません。Preferred / Acceptable は、mode を見比べるための編集上の仮説です。Preferred count はコーパスの注釈分布であり、mode の精度ではありません。</p>
-    <p class="lead">Preferred-output coverage は、各 mode の実際の HTML が、そのケースで Preferred に指定した mode の HTML と一致した件数です。同じ出力になる mode を同点として扱います。</p>
-    <p class="lead">同じ Markdown に相反する intent を与えた same-source ambiguity group: 1。入力だけを使う決定的な parser は、その group の両方を同時には満たせません。</p>
-    <p class="lead">single-sentence だけでなく、同一段落内の multi-sentence case も含めています。sentence-boundary stop や local repair が後続文に spillover しないかを見るためです。</p>
-    <div class="toolbar" aria-label="Display controls">
-      <button type="button" data-toggle-html="open">Open all HTML source</button>
-      <button type="button" data-toggle-html="close">Close all HTML source</button>
+    <h1>執筆者の意図と強調の比較 <small lang="en">Author-Intent Naturalness Cases</small></h1>
+    <p class="lead">執筆者が強調したい範囲と、各モードで実際に強調される範囲を見比べます。<a href="#index">ケース一覧 / Case index</a> から各例に移動できます。</p>
+    <div class="toolbar" aria-label="表示の切り替え / Display controls">
+      <button type="button" data-toggle-html="open">HTML をすべて開く / Open all HTML source</button>
+      <button type="button" data-toggle-html="close">HTML をすべて閉じる / Close all HTML source</button>
     </div>
 
     <section class="panel">
-      <h2>How to use</h2>
+      <h2>見方 <small lang="en">How to use</small></h2>
       <ul class="notes">
-        <li>まず <strong>Intent</strong> と <strong>Focus</strong> を読み、そのあと上から順に mode の見た目を比較する。</li>
-        <li>Preferred は「このケースで一番自然に見えてほしい mode」、Acceptable は妥協可能な mode を示す。</li>
-        <li>Preferred count の大小だけで default を決めない。同じ HTML を出す mode は Preferred-output coverage で同点として読む。</li>
-        <li>迷うケースは削らずに残し、Preferred / Acceptable を見直して corpus 側に判断の揺れを蓄積する。</li>
-        <li>同一段落の複数文ケースは重要だが、段落をまたぐケースは inline scope が切れるため優先度を下げてよい。</li>
+        <li>既定の <code>japanese</code> は <code>japanese-boundary-guard</code> と同じモードです。</li>
+        <li>「執筆者の意図」と「確認のポイント」を読んでから、入力した Markdown と各モードの出力を見比べてください。</li>
+        <li>意図に最も合うと考えたモードを「推奨」、ほかに受け入れられるモードを「許容」としています。標準の出力は、プラグインを使わない markdown-it の結果です。</li>
+        <li>同じ入力に異なる意図を設定した組み合わせが 1 組あります。複数の文がある例では、前の文の星印が次の文に影響しないかも確認できます。</li>
+        <li>「推奨と同じ出力」は、推奨モードと HTML が一致した件数です。複数のモードが同じ結果を出せば、それぞれに数えます。集計はこの例だけを対象としています。</li>
       </ul>
       <table class="summary-table">
-        <thead><tr><th>Mode</th><th>Assigned preferred count</th><th>Preferred-output coverage</th></tr></thead>
-        <tbody><tr><th>japanese-boundary</th><td>3</td><td>12/16</td></tr><tr><th>japanese-boundary-guard (default alias: japanese)</th><td>12</td><td>13/16</td></tr><tr><th>aggressive</th><td>0</td><td>9/16</td></tr><tr><th>compatible / markdown-it</th><td>1</td><td>8/16</td></tr></tbody>
+        <thead><tr><th>モード / Mode</th><th>推奨に選んだ件数 / Assigned preferred count</th><th>推奨と同じ出力 / Preferred-output coverage</th></tr></thead>
+        <tbody><tr><th>japanese-boundary</th><td>3</td><td>12/16</td></tr><tr><th>japanese（既定 / default）</th><td>12</td><td>13/16</td></tr><tr><th>aggressive</th><td>0</td><td>9/16</td></tr><tr><th>compatible / markdown-it</th><td>1</td><td>8/16</td></tr></tbody>
       </table>
     </section>
 
-    <section class="panel">
-      <h2>Case index</h2>
-      <p class="lead">各ケースへ直接移動できます。まずケース名と Preferred を見て、気になる入力だけ開いて確認してください。</p>
+    <section class="panel" id="index">
+      <h2>ケース一覧 <small lang="en">Case index</small></h2>
+      <p class="lead">見出しを選ぶと、該当するケースの入力と出力に移動します。</p>
       <ol class="case-index">
         <li>
           <a href="#case-1-jp-quoted-strong-should-recover">
             <span class="case-index-no">1</span>
             <span class="case-index-main">
-              <span class="case-index-title">jp-quoted-strong-should-recover</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">かぎ括弧を含めて太字にする <span class="case-name" lang="en">jp-quoted-strong-should-recover</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -405,8 +418,8 @@
           <a href="#case-2-mixed-space-leading-english-should-stay-literal">
             <span class="case-index-no">2</span>
             <span class="case-index-main">
-              <span class="case-index-title">mixed-space-leading-english-should-stay-literal</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">英単語の前の空白と星印を残す <span class="case-name" lang="en">mixed-space-leading-english-should-stay-literal</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -414,8 +427,8 @@
           <a href="#case-3-same-source-space-leading-english-intends-emphasis">
             <span class="case-index-no">3</span>
             <span class="case-index-main">
-              <span class="case-index-title">same-source-space-leading-english-intends-emphasis</span>
-              <span class="case-index-meta">Preferred: japanese-boundary</span>
+              <span class="case-index-title">同じ入力で英単語を強調する <span class="case-name" lang="en">same-source-space-leading-english-intends-emphasis</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese-boundary</span>
             </span>
           </a>
         </li>
@@ -423,8 +436,8 @@
           <a href="#case-4-mixed-no-space-english-should-emphasize">
             <span class="case-index-no">4</span>
             <span class="case-index-main">
-              <span class="case-index-title">mixed-no-space-english-should-emphasize</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">空白を挟まずに英語の語句を強調する <span class="case-name" lang="en">mixed-no-space-english-should-emphasize</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -432,8 +445,8 @@
           <a href="#case-5-fullwidth-space-leading-english-should-stay-literal">
             <span class="case-index-no">5</span>
             <span class="case-index-main">
-              <span class="case-index-title">fullwidth-space-leading-english-should-stay-literal</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">全角空白の後の星印を残す <span class="case-name" lang="en">fullwidth-space-leading-english-should-stay-literal</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -441,8 +454,8 @@
           <a href="#case-6-jp-link-outer-strong-should-repair">
             <span class="case-index-no">6</span>
             <span class="case-index-main">
-              <span class="case-index-title">jp-link-outer-strong-should-repair</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">日本語のリンク全体を太字にする <span class="case-name" lang="en">jp-link-outer-strong-should-repair</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -450,8 +463,8 @@
           <a href="#case-7-single-star-spillover-should-close-jp-side">
             <span class="case-index-no">7</span>
             <span class="case-index-main">
-              <span class="case-index-title">single-star-spillover-should-close-jp-side</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">句点で強調を閉じる <span class="case-name" lang="en">single-star-spillover-should-close-jp-side</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -459,8 +472,8 @@
           <a href="#case-8-writer-intends-space-leading-code-emphasis">
             <span class="case-index-no">8</span>
             <span class="case-index-main">
-              <span class="case-index-title">writer-intends-space-leading-code-emphasis</span>
-              <span class="case-index-meta">Preferred: japanese-boundary</span>
+              <span class="case-index-title">空白に続くコードを強調する <span class="case-name" lang="en">writer-intends-space-leading-code-emphasis</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese-boundary</span>
             </span>
           </a>
         </li>
@@ -468,8 +481,8 @@
           <a href="#case-9-writer-intends-space-leading-english-emphasis">
             <span class="case-index-no">9</span>
             <span class="case-index-main">
-              <span class="case-index-title">writer-intends-space-leading-english-emphasis</span>
-              <span class="case-index-meta">Preferred: japanese-boundary</span>
+              <span class="case-index-title">空白に続く英語の語句を強調する <span class="case-name" lang="en">writer-intends-space-leading-english-emphasis</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese-boundary</span>
             </span>
           </a>
         </li>
@@ -477,8 +490,8 @@
           <a href="#case-10-triple-star-space-leading-english-should-stay-literal">
             <span class="case-index-no">10</span>
             <span class="case-index-main">
-              <span class="case-index-title">triple-star-space-leading-english-should-stay-literal</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">空白に続く英語を囲む三つの星印を残す <span class="case-name" lang="en">triple-star-space-leading-english-should-stay-literal</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -486,8 +499,8 @@
           <a href="#case-11-triple-star-no-space-english-can-convert">
             <span class="case-index-no">11</span>
             <span class="case-index-main">
-              <span class="case-index-title">triple-star-no-space-english-can-convert</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">三つの星印で英語を強調する <span class="case-name" lang="en">triple-star-no-space-english-can-convert</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -495,8 +508,8 @@
           <a href="#case-12-multi-sentence-guard-should-stay-local">
             <span class="case-index-no">12</span>
             <span class="case-index-main">
-              <span class="case-index-title">multi-sentence-guard-should-stay-local</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">英語の星印を残し、次の文で強調する <span class="case-name" lang="en">multi-sentence-guard-should-stay-local</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -504,8 +517,8 @@
           <a href="#case-13-multi-sentence-link-repair-should-not-bleed">
             <span class="case-index-no">13</span>
             <span class="case-index-main">
-              <span class="case-index-title">multi-sentence-link-repair-should-not-bleed</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">リンクの太字と次の文の強調を分ける <span class="case-name" lang="en">multi-sentence-link-repair-should-not-bleed</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -513,8 +526,8 @@
           <a href="#case-14-multi-sentence-single-star-boundary-stop">
             <span class="case-index-no">14</span>
             <span class="case-index-main">
-              <span class="case-index-title">multi-sentence-single-star-boundary-stop</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">余った星印と次の文の強調を分ける <span class="case-name" lang="en">multi-sentence-single-star-boundary-stop</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
@@ -522,8 +535,8 @@
           <a href="#case-15-pure-english-malformed-tail-should-stay-baseline">
             <span class="case-index-no">15</span>
             <span class="case-index-main">
-              <span class="case-index-title">pure-english-malformed-tail-should-stay-baseline</span>
-              <span class="case-index-meta">Preferred: compatible / markdown-it</span>
+              <span class="case-index-title">英語だけの文で標準の解釈を保つ <span class="case-name" lang="en">pure-english-malformed-tail-should-stay-baseline</span></span>
+              <span class="case-index-meta">推奨 / Preferred　compatible</span>
             </span>
           </a>
         </li>
@@ -531,57 +544,60 @@
           <a href="#case-16-low-confidence-tail-should-stay-safe">
             <span class="case-index-no">16</span>
             <span class="case-index-main">
-              <span class="case-index-title">low-confidence-tail-should-stay-safe</span>
-              <span class="case-index-meta">Preferred: japanese-boundary-guard (default alias: japanese)</span>
+              <span class="case-index-title">コード前後の星印を文字として残す <span class="case-name" lang="en">low-confidence-tail-should-stay-safe</span></span>
+              <span class="case-index-meta">推奨 / Preferred　japanese</span>
             </span>
           </a>
         </li>
       </ol>
     </section>
 
-    
+
   <section class="case" id="case-1-jp-quoted-strong-should-recover">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 1</p>
-        <h2>jp-quoted-strong-should-recover</h2>
+        <p class="eyebrow">ケース / Case 1</p>
+        <h2>かぎ括弧を含めて太字にする <span class="case-name" lang="en">jp-quoted-strong-should-recover</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>日本語の語句「だし」を strong として読み取りたい。literal ** のまま残すより、自然な強調を優先したい。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>かぎ括弧を含む「だし」だけを太字にしたい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>日本語引用符 + strong の基本回復。default が markdown-it 互換より自然に見えるか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>「だし」の前後の助詞が太字に含まれず、星印も残らないか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">和食の基本は**「だし」**です。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の基本は&lt;strong&gt;「だし」&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -594,13 +610,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の基本は&lt;strong&gt;「だし」&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -613,13 +629,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の基本は&lt;strong&gt;「だし」&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -632,12 +648,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の基本は**「だし」**です。&lt;/p&gt;
 </pre>
           </details>
@@ -650,45 +666,48 @@
   <section class="case" id="case-2-mixed-space-leading-english-should-stay-literal">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 2</p>
-        <h2>mixed-space-leading-english-should-stay-literal</h2>
+        <p class="eyebrow">ケース / Case 2</p>
+        <h2>英単語の前の空白と星印を残す <span class="case-name" lang="en">mixed-space-leading-english-should-stay-literal</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>日本語文中の `* English*` は、不自然な English 側の過変換を避けたい。default では literal のままの方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「* English*」を星印も含めてそのまま表示したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>半角スペース隣接 + ASCII 開始の mixed JA/EN guard が、default の性格として妥当か。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>開きの星印の直後に半角スペースがあるとき、既定のモードが英単語の強調を控えるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">日本語です。* English* です。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English* です。&lt;/p&gt;
 </pre>
           </details>
@@ -701,13 +720,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English* です。&lt;/p&gt;
 </pre>
           </details>
@@ -720,12 +739,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English&lt;/em&gt; です。&lt;/p&gt;
 </pre>
           </details>
@@ -738,12 +757,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English&lt;/em&gt; です。&lt;/p&gt;
 </pre>
           </details>
@@ -756,31 +775,34 @@
   <section class="case" id="case-3-same-source-space-leading-english-intends-emphasis">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 3</p>
-        <h2>same-source-space-leading-english-intends-emphasis</h2>
+        <p class="eyebrow">ケース / Case 3</p>
+        <h2>同じ入力で英単語を強調する <span class="case-name" lang="en">same-source-space-leading-english-intends-emphasis</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>直前のケースと同じ Markdown だが、ここでは書き手が English を emphasis する意図で `*` を置いたものとして扱う。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>直前と同じ入力で、今度は English を強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
+        <h3>推奨 / Preferred</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>入力文字列だけでは、literal を残したい意図と emphasis したい意図を区別できないことを確認する same-source ambiguity control。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>同じ書き方でも意図は二通りある。ケース2と比べて、どの設定なら今回の意図に合うか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">日本語です。* English* です。</pre>
     </div>
     <div class="grid">
@@ -789,12 +811,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English&lt;/em&gt; です。&lt;/p&gt;
 </pre>
           </details>
@@ -807,13 +829,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English&lt;/em&gt; です。&lt;/p&gt;
 </pre>
           </details>
@@ -824,14 +846,14 @@
       <article class="mode-card role-neutral">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English* です。&lt;/p&gt;
 </pre>
           </details>
@@ -844,12 +866,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English* です。&lt;/p&gt;
 </pre>
           </details>
@@ -862,45 +884,48 @@
   <section class="case" id="case-4-mixed-no-space-english-should-emphasize">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 4</p>
-        <h2>mixed-no-space-english-should-emphasize</h2>
+        <p class="eyebrow">ケース / Case 4</p>
+        <h2>空白を挟まずに英語の語句を強調する <span class="case-name" lang="en">mixed-no-space-english-should-emphasize</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>英語語句そのものを普通に emphasis したい。ここでは suppress しすぎない方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>日本語の文中にある English term を強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>space-adjacent ではない英語強調を default が殺していないか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>星印の直後が英字なら、既定のモードでも英語の語句が強調されるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">日本語でも*English term*はそのまま強調したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;English term&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -913,13 +938,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;English term&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -932,13 +957,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;English term&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -951,13 +976,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;English term&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -970,45 +995,48 @@
   <section class="case" id="case-5-fullwidth-space-leading-english-should-stay-literal">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 5</p>
-        <h2>fullwidth-space-leading-english-should-stay-literal</h2>
+        <p class="eyebrow">ケース / Case 5</p>
+        <h2>全角空白の後の星印を残す <span class="case-name" lang="en">fullwidth-space-leading-english-should-stay-literal</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>和文句読点 + 全角空白の直後にある `* English term*` は、default では無理に強調しない方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「！」と全角空白に続く「* English term*」をそのまま表示したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>全角空白境界でも mixed JA/EN guard が破綻せず、space-leading English suppress を維持できるか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>星印の外側に全角空白、内側に半角スペースがあるとき、英語の語句が意図せず強調されないか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">和食です！　* English term* はここでは literal のままにしたい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食です！　* English term* はここでは literal のままにしたい。&lt;/p&gt;
 </pre>
           </details>
@@ -1021,13 +1049,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食です！　* English term* はここでは literal のままにしたい。&lt;/p&gt;
 </pre>
           </details>
@@ -1040,12 +1068,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食です！　&lt;em&gt; English term&lt;/em&gt; はここでは literal のままにしたい。&lt;/p&gt;
 </pre>
           </details>
@@ -1058,12 +1086,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食です！　&lt;em&gt; English term&lt;/em&gt; はここでは literal のままにしたい。&lt;/p&gt;
 </pre>
           </details>
@@ -1076,45 +1104,48 @@
   <section class="case" id="case-6-jp-link-outer-strong-should-repair">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 6</p>
-        <h2>jp-link-outer-strong-should-repair</h2>
+        <p class="eyebrow">ケース / Case 6</p>
+        <h2>日本語のリンク全体を太字にする <span class="case-name" lang="en">jp-link-outer-strong-should-repair</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>リンク全体を strong にしたい。リンクの外側にある ** は回復されてほしい。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「寿司」のリンク全体を太字にしたい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>link outer markers の補修が user-facing prose として自然か。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>リンクの外にある二つずつの星印が、リンク全体を囲む strong 要素になるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">説明文ではこれは**[寿司](https://example.com/sushi)**です。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -1127,13 +1158,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -1146,13 +1177,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -1165,12 +1196,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは**&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;**です。&lt;/p&gt;
 </pre>
           </details>
@@ -1183,45 +1214,48 @@
   <section class="case" id="case-7-single-star-spillover-should-close-jp-side">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 7</p>
-        <h2>single-star-spillover-should-close-jp-side</h2>
+        <p class="eyebrow">ケース / Case 7</p>
+        <h2>句点で強調を閉じる <span class="case-name" lang="en">single-star-spillover-should-close-jp-side</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>前半の日本語側だけを emphasis したい。後ろの英語側に spillover してほしくない。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「味噌汁。」だけを強調し、後ろの umai は通常の文字にしたい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>単一 * の方向補正が、文境界またぎの違和感を減らせているか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>三つの星印のうち、句点の直後の星印が強調の終わりになるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">*味噌汁。*umai*</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai*&lt;/p&gt;
 </pre>
           </details>
@@ -1234,13 +1268,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai*&lt;/p&gt;
 </pre>
           </details>
@@ -1253,13 +1287,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai*&lt;/p&gt;
 </pre>
           </details>
@@ -1272,12 +1306,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;*味噌汁。&lt;em&gt;umai&lt;/em&gt;&lt;/p&gt;
 </pre>
           </details>
@@ -1290,31 +1324,34 @@
   <section class="case" id="case-8-writer-intends-space-leading-code-emphasis">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 8</p>
-        <h2>writer-intends-space-leading-code-emphasis</h2>
+        <p class="eyebrow">ケース / Case 8</p>
+        <h2>空白に続くコードを強調する <span class="case-name" lang="en">writer-intends-space-leading-code-emphasis</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>入力は `* \`umami\`*` だが、執筆者意図としては code を含む英語語句全体を emphasis したかったケースとして扱う。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>コードとして書いた umami を、直前の空白と一緒に強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
+        <h3>推奨 / Preferred</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>default guard が保守的すぎると感じる代表例。guard の限界を確認する。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>空白の後に英字で始まるコードが続く。既定のモードと japanese-boundary で強調の範囲がどう変わるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">和食では* `umami`*を使う。</pre>
     </div>
     <div class="grid">
@@ -1323,12 +1360,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食では&lt;em&gt; &lt;code&gt;umami&lt;/code&gt;&lt;/em&gt;を使う。&lt;/p&gt;
 </pre>
           </details>
@@ -1341,13 +1378,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食では&lt;em&gt; &lt;code&gt;umami&lt;/code&gt;&lt;/em&gt;を使う。&lt;/p&gt;
 </pre>
           </details>
@@ -1358,14 +1395,14 @@
       <article class="mode-card role-neutral">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食では* &lt;code&gt;umami&lt;/code&gt;*を使う。&lt;/p&gt;
 </pre>
           </details>
@@ -1378,12 +1415,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食では* &lt;code&gt;umami&lt;/code&gt;*を使う。&lt;/p&gt;
 </pre>
           </details>
@@ -1396,31 +1433,34 @@
   <section class="case" id="case-9-writer-intends-space-leading-english-emphasis">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 9</p>
-        <h2>writer-intends-space-leading-english-emphasis</h2>
+        <p class="eyebrow">ケース / Case 9</p>
+        <h2>空白に続く英語の語句を強調する <span class="case-name" lang="en">writer-intends-space-leading-english-emphasis</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>入力は `* English craft*` だが、書き手は英語語句を強調したかったと解釈する。default より積極回復を好むケース。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>星印の直後に空白を入れたまま English craft を強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
+        <h3>推奨 / Preferred</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>mixed JA/EN suppress が author intent と衝突するケースを明示する。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>英語の前の空白も含めて強調したいときに、どのモードが意図に合うか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">料理メモでは* English craft*という表現をそのまま強調したい。</pre>
     </div>
     <div class="grid">
@@ -1429,12 +1469,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;料理メモでは&lt;em&gt; English craft&lt;/em&gt;という表現をそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1447,13 +1487,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;料理メモでは&lt;em&gt; English craft&lt;/em&gt;という表現をそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1464,14 +1504,14 @@
       <article class="mode-card role-neutral">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;料理メモでは* English craft*という表現をそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1484,12 +1524,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;料理メモでは* English craft*という表現をそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1502,45 +1542,48 @@
   <section class="case" id="case-10-triple-star-space-leading-english-should-stay-literal">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 10</p>
-        <h2>triple-star-space-leading-english-should-stay-literal</h2>
+        <p class="eyebrow">ケース / Case 10</p>
+        <h2>空白に続く英語を囲む三つの星印を残す <span class="case-name" lang="en">triple-star-space-leading-english-should-stay-literal</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>`*** English rhythm***` のような多重 `*` でも、space-leading English は default では suppress したい。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「*** English rhythm***」を星印も含めて表示したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>guard が単一 `*` だけでなく `***` にも一貫して効いているか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>星印が三つ連続しても、その直後の空白を手掛かりに変換を控えるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">和食の説明では*** English rhythm***より和文の自然さを優先したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の説明では*** English rhythm***より和文の自然さを優先したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1553,13 +1596,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の説明では*** English rhythm***より和文の自然さを優先したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1572,12 +1615,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の説明では&lt;em&gt;&lt;strong&gt; English rhythm&lt;/strong&gt;&lt;/em&gt;より和文の自然さを優先したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1590,12 +1633,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;和食の説明では&lt;em&gt;&lt;strong&gt; English rhythm&lt;/strong&gt;&lt;/em&gt;より和文の自然さを優先したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1608,45 +1651,48 @@
   <section class="case" id="case-11-triple-star-no-space-english-can-convert">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 11</p>
-        <h2>triple-star-no-space-english-can-convert</h2>
+        <p class="eyebrow">ケース / Case 11</p>
+        <h2>三つの星印で英語を強調する <span class="case-name" lang="en">triple-star-no-space-english-can-convert</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>`***English rhythm***` は space-leading ではないので、default でも過剰 suppress せず変換される方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>English rhythm に強調と太字を重ねたい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>guard が「英語を全部殺す」のではなく、「space-leading English だけを抑える」振る舞いになっているか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>ケース10と比べて、星印の直後に空白を入れないと英語の語句が強調されるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">日本語でも***English rhythm***はそのまま強調したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;&lt;strong&gt;English rhythm&lt;/strong&gt;&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1659,13 +1705,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;&lt;strong&gt;English rhythm&lt;/strong&gt;&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1678,13 +1724,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;&lt;strong&gt;English rhythm&lt;/strong&gt;&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1697,13 +1743,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語でも&lt;em&gt;&lt;strong&gt;English rhythm&lt;/strong&gt;&lt;/em&gt;はそのまま強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1716,45 +1762,48 @@
   <section class="case" id="case-12-multi-sentence-guard-should-stay-local">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 12</p>
-        <h2>multi-sentence-guard-should-stay-local</h2>
+        <p class="eyebrow">ケース / Case 12</p>
+        <h2>英語の星印を残し、次の文で強調する <span class="case-name" lang="en">multi-sentence-guard-should-stay-local</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>1文目の `* English term*` は literal のままにしたいが、2文目の日本語 emphasis は普通に効いてほしい。前の文の suppress が後続文に波及しない方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>最初の文では「* English term*」を残し、次の文では「寿司」を強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>同一段落・複数文で、space-leading English suppress と通常の日本語 emphasis が共存できるか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>英語の強調を控えたことが、同じ段落にある次の文の強調に影響しないか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">日本語です。* English term* はそのままにしたい。次の文では*寿司*を普通に強調したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English term* はそのままにしたい。次の文では&lt;em&gt;寿司&lt;/em&gt;を普通に強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1767,13 +1816,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。* English term* はそのままにしたい。次の文では&lt;em&gt;寿司&lt;/em&gt;を普通に強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1786,12 +1835,12 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English term&lt;/em&gt; はそのままにしたい。次の文では&lt;em&gt;寿司&lt;/em&gt;を普通に強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1804,12 +1853,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;日本語です。&lt;em&gt; English term&lt;/em&gt; はそのままにしたい。次の文では&lt;em&gt;寿司&lt;/em&gt;を普通に強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1822,45 +1871,48 @@
   <section class="case" id="case-13-multi-sentence-link-repair-should-not-bleed">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 13</p>
-        <h2>multi-sentence-link-repair-should-not-bleed</h2>
+        <p class="eyebrow">ケース / Case 13</p>
+        <h2>リンクの太字と次の文の強調を分ける <span class="case-name" lang="en">multi-sentence-link-repair-should-not-bleed</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>1文目のリンク全体 strong は回復してほしいが、2文目の通常 emphasis まで巻き込んでほしくない。repair は局所的である方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>最初の文では「寿司」のリンク全体を太字にし、次の文では「だし」を強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>同一段落・複数文で、postprocess repair が後続の正常な emphasis に影響しないか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>リンクの周囲の星印を補正した後も、次の文で強調されるのが「だし」だけか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">説明文ではこれは**[寿司](https://example.com/sushi)**です。次の文では*だし*の香りも強調したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。次の文では&lt;em&gt;だし&lt;/em&gt;の香りも強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1873,13 +1925,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。次の文では&lt;em&gt;だし&lt;/em&gt;の香りも強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1892,13 +1944,13 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは&lt;strong&gt;&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;&lt;/strong&gt;です。次の文では&lt;em&gt;だし&lt;/em&gt;の香りも強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1911,12 +1963,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;説明文ではこれは**&lt;a href="https://example.com/sushi"&gt;寿司&lt;/a&gt;**です。次の文では&lt;em&gt;だし&lt;/em&gt;の香りも強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1929,45 +1981,48 @@
   <section class="case" id="case-14-multi-sentence-single-star-boundary-stop">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 14</p>
-        <h2>multi-sentence-single-star-boundary-stop</h2>
+        <p class="eyebrow">ケース / Case 14</p>
+        <h2>余った星印と次の文の強調を分ける <span class="case-name" lang="en">multi-sentence-single-star-boundary-stop</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>最初の壊れた single `*` は日本語側で閉じたいが、その判断が文境界を越えて後続文の `*だし*` まで不自然に巻き込まない方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>「味噌汁。」と次の文の「だし」を別々に強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">aggressive</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>sentence-boundary stop が、同一段落の複数文で spillover を抑えられているか。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>umai の後に残った星印と、次の文の星印が対になっていないか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">*味噌汁。*umai* と書いてしまった。次の文では*だし*も強調したい。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai* と書いてしまった。次の文では&lt;em&gt;だし&lt;/em&gt;も強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1980,13 +2035,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai* と書いてしまった。次の文では&lt;em&gt;だし&lt;/em&gt;も強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -1999,12 +2054,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;/em&gt;umai&lt;em&gt; と書いてしまった。次の文では&lt;/em&gt;だし*も強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -2017,12 +2072,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;&lt;em&gt;味噌汁。&lt;em&gt;umai&lt;/em&gt; と書いてしまった。次の文では&lt;/em&gt;だし*も強調したい。&lt;/p&gt;
 </pre>
           </details>
@@ -2035,31 +2090,34 @@
   <section class="case" id="case-15-pure-english-malformed-tail-should-stay-baseline">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 15</p>
-        <h2>pure-english-malformed-tail-should-stay-baseline</h2>
+        <p class="eyebrow">ケース / Case 15</p>
+        <h2>英語だけの文で標準の解釈を保つ <span class="case-name" lang="en">pure-english-malformed-tail-should-stay-baseline</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>純英語の malformed tail は、この plugin の日本語補助対象外として baseline 寄りに留まる方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>英語のリンク内で星印の対応が崩れても、markdown-it と同じ出力を保ちたい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
+        <h3>推奨 / Preferred</h3>
         <div class="mode-chip-row"><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span><span class="mode-chip">japanese-boundary</span></div>
+        <h3>許容 / Acceptable</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span><span class="mode-chip">japanese-boundary</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>pure-English malformed span に対して default が過剰介入していないか。aggressive との差を意図的なものとして確認する。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>日本語がない場合に既定のモードが補正を控えるか。aggressive の結果と比較する。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">broken **tail [aa**aa***Text***and*More*bb**bb](https://x.test) after</pre>
     </div>
     <div class="grid">
@@ -2068,12 +2126,12 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;broken **tail &lt;a href="https://x.test"&gt;aa&lt;strong&gt;aa&lt;/strong&gt;&lt;em&gt;Text&lt;/em&gt;&lt;em&gt;&lt;em&gt;and&lt;/em&gt;More&lt;/em&gt;bb**bb&lt;/a&gt; after&lt;/p&gt;
 </pre>
           </details>
@@ -2086,13 +2144,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;broken **tail &lt;a href="https://x.test"&gt;aa&lt;strong&gt;aa&lt;/strong&gt;&lt;em&gt;Text&lt;/em&gt;&lt;em&gt;&lt;em&gt;and&lt;/em&gt;More&lt;/em&gt;bb**bb&lt;/a&gt; after&lt;/p&gt;
 </pre>
           </details>
@@ -2103,15 +2161,15 @@
       <article class="mode-card role-acceptable">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;broken **tail &lt;a href="https://x.test"&gt;aa&lt;strong&gt;aa&lt;/strong&gt;&lt;em&gt;Text&lt;/em&gt;&lt;em&gt;&lt;em&gt;and&lt;/em&gt;More&lt;/em&gt;bb**bb&lt;/a&gt; after&lt;/p&gt;
 </pre>
           </details>
@@ -2124,12 +2182,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;broken **tail &lt;a href="https://x.test"&gt;aa&lt;strong&gt;aa&lt;/strong&gt;&lt;em&gt;Text&lt;/em&gt;&lt;strong&gt;and&lt;em&gt;More&lt;/em&gt;bb&lt;/strong&gt;bb&lt;/a&gt; after&lt;/p&gt;
 </pre>
           </details>
@@ -2142,45 +2200,48 @@
   <section class="case" id="case-16-low-confidence-tail-should-stay-safe">
     <header class="case-header">
       <div>
-        <p class="eyebrow">Case 16</p>
-        <h2>low-confidence-tail-should-stay-safe</h2>
+        <p class="eyebrow">ケース / Case 16</p>
+        <h2>コード前後の星印を文字として残す <span class="case-name" lang="en">low-confidence-tail-should-stay-safe</span></h2>
       </div>
-      <a class="top-link" href="#top">Back to top</a>
+      <div class="case-links">
+        <a href="#index">一覧に戻る / Back to index</a>
+        <a href="#top">先頭に戻る / Back to top</a>
+      </div>
     </header>
     <div class="intent-grid">
       <section class="intent-card intent-main">
-        <h3>Author intent</h3>
-        <p>この malformed span では、無理に strong 化するより fail-safe で literal ** を残した方が自然。</p>
+        <h3>執筆者の意図 / Author intent</h3>
+        <p>aa とコードの stock を囲む二つずつの星印を残し、後ろの tail だけを強調したい。</p>
       </section>
       <section class="intent-card">
-        <h3>Preferred</h3>
-        <div class="mode-chip-row"><span class="mode-chip">japanese-boundary-guard (default alias: japanese)</span></div>
+        <h3>推奨 / Preferred</h3>
+        <div class="mode-chip-row"><span class="mode-chip">japanese（既定 / default）</span></div>
       </section>
       <section class="intent-card">
-        <h3>Acceptable</h3>
+        <h3>許容 / Acceptable</h3>
         <div class="mode-chip-row"><span class="mode-chip">japanese-boundary</span><span class="mode-chip">compatible / markdown-it</span></div>
       </section>
       <section class="intent-card intent-focus">
-        <h3>Focus</h3>
-        <p>回復量より安全性を優先したいケース。aggressive が過剰にならないかを見る。</p>
+        <h3>確認のポイント / Focus</h3>
+        <p>コードの直後に星印が三つ並ぶ。どのモードなら意図した範囲だけが強調されるか。</p>
       </section>
     </div>
     <div class="markdown-block">
-      <div class="block-label">Markdown source</div>
+      <div class="block-label">入力した Markdown / Markdown source</div>
       <pre class="source markdown-source">注記では**aa`stock`***tail*です。</pre>
     </div>
     <div class="grid">
       <article class="mode-card role-preferred">
         <header>
           <div class="title-row">
-            <h3>japanese-boundary-guard (default alias: japanese)</h3>
+            <h3>japanese（既定 / default）</h3>
             <div class="badges">
-              <span class="badge preferred">Preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge preferred">推奨 / Preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;注記では**aa&lt;code&gt;stock&lt;/code&gt;**&lt;em&gt;tail&lt;/em&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -2193,13 +2254,13 @@
           <div class="title-row">
             <h3>japanese-boundary</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;注記では**aa&lt;code&gt;stock&lt;/code&gt;**&lt;em&gt;tail&lt;/em&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -2212,13 +2273,13 @@
           <div class="title-row">
             <h3>compatible / markdown-it</h3>
             <div class="badges">
-              <span class="badge acceptable">Acceptable</span>
-              <span class="badge output-match">Same output as preferred</span>
-              <span class="badge same">Same as markdown-it</span>
+              <span class="badge acceptable">許容 / Acceptable</span>
+              <span class="badge output-match">推奨と同じ出力 / Same output as preferred</span>
+              <span class="badge same">標準と一致 / Same as markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;注記では**aa&lt;code&gt;stock&lt;/code&gt;**&lt;em&gt;tail&lt;/em&gt;です。&lt;/p&gt;
 </pre>
           </details>
@@ -2231,12 +2292,12 @@
           <div class="title-row">
             <h3>aggressive</h3>
             <div class="badges">
-              <span class="badge neutral">Compare</span>
-              <span class="badge diff">Diff from markdown-it</span>
+              <span class="badge neutral">比較 / Compare</span>
+              <span class="badge diff">標準と異なる / Diff from markdown-it</span>
             </div>
           </div>
           <details class="html-toggle">
-            <summary>HTML Source</summary>
+            <summary>出力 HTML / HTML Source</summary>
             <pre class="source html-source">&lt;p&gt;注記では&lt;strong&gt;aa&lt;code&gt;stock&lt;/code&gt;&lt;/strong&gt;&lt;em&gt;tail&lt;/em&gt;です。&lt;/p&gt;
 </pre>
           </details>

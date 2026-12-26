@@ -4,18 +4,17 @@
 
 Keep `japanese` mapped to `japanese-boundary-guard`.
 
-Rechecked the 16 preferred outputs on the local 0.11.0 development tree with markdown-it 15.2.1. All four coverage counts below stayed the same.
+Rechecked the 16 preferred outputs at commit `4a79092` with markdown-it 15.2.1. All four coverage counts below stayed the same.
 
 This is a conservative product-policy decision for user-facing Japanese and mixed Japanese/English prose. It is not a claim that `japanese-boundary-guard` can infer every author's intent.
 
 ## Evidence
 
-The current evaluation sources are:
+The [comparison guide](../example/README.md) describes the evaluation and how to regenerate the results.
 
-- `example/author-intent-cases.txt`: 16 curated author-intent cases
-- `example/author-intent-cases.html`: generated side-by-side mode output
-- `example/mixed-ja-en-stars-mode.txt`: larger mixed-text stress cases
-- `example/inline-wrapper-matrix.html`: wrapper and boundary conversion matrix
+- [Author intent cases](../example/author-intent-cases.txt) pair 16 inputs with editorial preferences. The [comparison page](../example/author-intent-cases.html) shows each mode's output.
+- [Mixed Japanese and English samples](../example/mixed-ja-en-stars-mode.txt) cover longer passages.
+- The [link and code matrix](../example/inline-wrapper-matrix.html) compares emphasis at wrapper boundaries.
 
 The author-intent generator reports two different metrics:
 
@@ -57,7 +56,7 @@ A possible experimental policy is a contextual space-leading guard:
 - allow locally paired code/link wrappers under the same condition;
 - keep multi-marker runs and externally space-separated spans strict.
 
-This could recover cases such as `* English craft*という...` and `* \`umami\`*を...` without enabling every `* English*` span.
+This could recover cases such as `* English craft*という...` and ``* `umami`*を...`` without enabling every `* English*` span.
 
 It is not ready to replace the default because:
 

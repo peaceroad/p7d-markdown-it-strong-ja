@@ -7,6 +7,7 @@
 #
 # Fields:
 # [case ...]
+# [title] (optional Japanese display title)
 # [intent]
 # [preferred]
 # [acceptable]
@@ -14,193 +15,225 @@
 # [markdown]
 
 [case jp-quoted-strong-should-recover]
+[title]
+かぎ括弧を含めて太字にする
 [intent]
-日本語の語句「だし」を strong として読み取りたい。literal ** のまま残すより、自然な強調を優先したい。
+かぎ括弧を含む「だし」だけを太字にしたい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive
 [focus]
-日本語引用符 + strong の基本回復。default が markdown-it 互換より自然に見えるか。
+「だし」の前後の助詞が太字に含まれず、星印も残らないか。
 [markdown]
 和食の基本は**「だし」**です。
 
 [case mixed-space-leading-english-should-stay-literal]
+[title]
+英単語の前の空白と星印を残す
 [intent]
-日本語文中の `* English*` は、不自然な English 側の過変換を避けたい。default では literal のままの方が自然。
+「* English*」を星印も含めてそのまま表示したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 compatible
 [focus]
-半角スペース隣接 + ASCII 開始の mixed JA/EN guard が、default の性格として妥当か。
+開きの星印の直後に半角スペースがあるとき、既定のモードが英単語の強調を控えるか。
 [markdown]
 日本語です。* English* です。
 
 [case same-source-space-leading-english-intends-emphasis]
+[title]
+同じ入力で英単語を強調する
 [intent]
-直前のケースと同じ Markdown だが、ここでは書き手が English を emphasis する意図で `*` を置いたものとして扱う。
+直前と同じ入力で、今度は English を強調したい。
 [preferred]
 japanese-boundary
 [acceptable]
 aggressive
 [focus]
-入力文字列だけでは、literal を残したい意図と emphasis したい意図を区別できないことを確認する same-source ambiguity control。
+同じ書き方でも意図は二通りある。ケース2と比べて、どの設定なら今回の意図に合うか。
 [markdown]
 日本語です。* English* です。
 
 [case mixed-no-space-english-should-emphasize]
+[title]
+空白を挟まずに英語の語句を強調する
 [intent]
-英語語句そのものを普通に emphasis したい。ここでは suppress しすぎない方が自然。
+日本語の文中にある English term を強調したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive,compatible
 [focus]
-space-adjacent ではない英語強調を default が殺していないか。
+星印の直後が英字なら、既定のモードでも英語の語句が強調されるか。
 [markdown]
 日本語でも*English term*はそのまま強調したい。
 
 [case fullwidth-space-leading-english-should-stay-literal]
+[title]
+全角空白の後の星印を残す
 [intent]
-和文句読点 + 全角空白の直後にある `* English term*` は、default では無理に強調しない方が自然。
+「！」と全角空白に続く「* English term*」をそのまま表示したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 compatible
 [focus]
-全角空白境界でも mixed JA/EN guard が破綻せず、space-leading English suppress を維持できるか。
+星印の外側に全角空白、内側に半角スペースがあるとき、英語の語句が意図せず強調されないか。
 [markdown]
 和食です！　* English term* はここでは literal のままにしたい。
 
 [case jp-link-outer-strong-should-repair]
+[title]
+日本語のリンク全体を太字にする
 [intent]
-リンク全体を strong にしたい。リンクの外側にある ** は回復されてほしい。
+「寿司」のリンク全体を太字にしたい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive
 [focus]
-link outer markers の補修が user-facing prose として自然か。
+リンクの外にある二つずつの星印が、リンク全体を囲む strong 要素になるか。
 [markdown]
 説明文ではこれは**[寿司](https://example.com/sushi)**です。
 
 [case single-star-spillover-should-close-jp-side]
+[title]
+句点で強調を閉じる
 [intent]
-前半の日本語側だけを emphasis したい。後ろの英語側に spillover してほしくない。
+「味噌汁。」だけを強調し、後ろの umai は通常の文字にしたい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive
 [focus]
-単一 * の方向補正が、文境界またぎの違和感を減らせているか。
+三つの星印のうち、句点の直後の星印が強調の終わりになるか。
 [markdown]
 *味噌汁。*umai*
 
 [case writer-intends-space-leading-code-emphasis]
+[title]
+空白に続くコードを強調する
 [intent]
-入力は `* \`umami\`*` だが、執筆者意図としては code を含む英語語句全体を emphasis したかったケースとして扱う。
+コードとして書いた umami を、直前の空白と一緒に強調したい。
 [preferred]
 japanese-boundary
 [acceptable]
 aggressive
 [focus]
-default guard が保守的すぎると感じる代表例。guard の限界を確認する。
+空白の後に英字で始まるコードが続く。既定のモードと japanese-boundary で強調の範囲がどう変わるか。
 [markdown]
 和食では* `umami`*を使う。
 
 [case writer-intends-space-leading-english-emphasis]
+[title]
+空白に続く英語の語句を強調する
 [intent]
-入力は `* English craft*` だが、書き手は英語語句を強調したかったと解釈する。default より積極回復を好むケース。
+星印の直後に空白を入れたまま English craft を強調したい。
 [preferred]
 japanese-boundary
 [acceptable]
 aggressive
 [focus]
-mixed JA/EN suppress が author intent と衝突するケースを明示する。
+英語の前の空白も含めて強調したいときに、どのモードが意図に合うか。
 [markdown]
 料理メモでは* English craft*という表現をそのまま強調したい。
 
 [case triple-star-space-leading-english-should-stay-literal]
+[title]
+空白に続く英語を囲む三つの星印を残す
 [intent]
-`*** English rhythm***` のような多重 `*` でも、space-leading English は default では suppress したい。
+「*** English rhythm***」を星印も含めて表示したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 compatible
 [focus]
-guard が単一 `*` だけでなく `***` にも一貫して効いているか。
+星印が三つ連続しても、その直後の空白を手掛かりに変換を控えるか。
 [markdown]
 和食の説明では*** English rhythm***より和文の自然さを優先したい。
 
 [case triple-star-no-space-english-can-convert]
+[title]
+三つの星印で英語を強調する
 [intent]
-`***English rhythm***` は space-leading ではないので、default でも過剰 suppress せず変換される方が自然。
+English rhythm に強調と太字を重ねたい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive,compatible
 [focus]
-guard が「英語を全部殺す」のではなく、「space-leading English だけを抑える」振る舞いになっているか。
+ケース10と比べて、星印の直後に空白を入れないと英語の語句が強調されるか。
 [markdown]
 日本語でも***English rhythm***はそのまま強調したい。
 
 [case multi-sentence-guard-should-stay-local]
+[title]
+英語の星印を残し、次の文で強調する
 [intent]
-1文目の `* English term*` は literal のままにしたいが、2文目の日本語 emphasis は普通に効いてほしい。前の文の suppress が後続文に波及しない方が自然。
+最初の文では「* English term*」を残し、次の文では「寿司」を強調したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 compatible
 [focus]
-同一段落・複数文で、space-leading English suppress と通常の日本語 emphasis が共存できるか。
+英語の強調を控えたことが、同じ段落にある次の文の強調に影響しないか。
 [markdown]
 日本語です。* English term* はそのままにしたい。次の文では*寿司*を普通に強調したい。
 
 [case multi-sentence-link-repair-should-not-bleed]
+[title]
+リンクの太字と次の文の強調を分ける
 [intent]
-1文目のリンク全体 strong は回復してほしいが、2文目の通常 emphasis まで巻き込んでほしくない。repair は局所的である方が自然。
+最初の文では「寿司」のリンク全体を太字にし、次の文では「だし」を強調したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive
 [focus]
-同一段落・複数文で、postprocess repair が後続の正常な emphasis に影響しないか。
+リンクの周囲の星印を補正した後も、次の文で強調されるのが「だし」だけか。
 [markdown]
 説明文ではこれは**[寿司](https://example.com/sushi)**です。次の文では*だし*の香りも強調したい。
 
 [case multi-sentence-single-star-boundary-stop]
+[title]
+余った星印と次の文の強調を分ける
 [intent]
-最初の壊れた single `*` は日本語側で閉じたいが、その判断が文境界を越えて後続文の `*だし*` まで不自然に巻き込まない方が自然。
+「味噌汁。」と次の文の「だし」を別々に強調したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,aggressive
 [focus]
-sentence-boundary stop が、同一段落の複数文で spillover を抑えられているか。
+umai の後に残った星印と、次の文の星印が対になっていないか。
 [markdown]
 *味噌汁。*umai* と書いてしまった。次の文では*だし*も強調したい。
 
 [case pure-english-malformed-tail-should-stay-baseline]
+[title]
+英語だけの文で標準の解釈を保つ
 [intent]
-純英語の malformed tail は、この plugin の日本語補助対象外として baseline 寄りに留まる方が自然。
+英語のリンク内で星印の対応が崩れても、markdown-it と同じ出力を保ちたい。
 [preferred]
 compatible
 [acceptable]
 japanese-boundary-guard,japanese-boundary
 [focus]
-pure-English malformed span に対して default が過剰介入していないか。aggressive との差を意図的なものとして確認する。
+日本語がない場合に既定のモードが補正を控えるか。aggressive の結果と比較する。
 [markdown]
 broken **tail [aa**aa***Text***and*More*bb**bb](https://x.test) after
 
 [case low-confidence-tail-should-stay-safe]
+[title]
+コード前後の星印を文字として残す
 [intent]
-この malformed span では、無理に strong 化するより fail-safe で literal ** を残した方が自然。
+aa とコードの stock を囲む二つずつの星印を残し、後ろの tail だけを強調したい。
 [preferred]
 japanese-boundary-guard
 [acceptable]
 japanese-boundary,compatible
 [focus]
-回復量より安全性を優先したいケース。aggressive が過剰にならないかを見る。
+コードの直後に星印が三つ並ぶ。どのモードなら意図した範囲だけが強調されるか。
 [markdown]
 注記では**aa`stock`***tail*です。

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>strong-ja inline wrapper matrix</title>
+  <title>リンクとコードの境界比較 / strong-ja inline wrapper matrix</title>
   <style>
     :root {
       --bg0: #f3f0ea;
@@ -33,7 +33,7 @@
       padding: 24px;
     }
     h1 { margin: 0 0 8px; font-size: 28px; }
-    .lead { margin: 0 0 18px; color: var(--muted); }
+    .lead { margin: 0 0 14px; color: var(--muted); line-height: 1.7; }
     .panel {
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -55,7 +55,6 @@
     .summary thead th {
       background: #f1ece3;
     }
-    .legend-list { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
     .mode-block {
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -65,14 +64,12 @@
     }
     .mode-block > summary {
       cursor: pointer;
-      list-style: none;
       font-weight: 700;
       color: var(--accent);
       padding: 12px 14px;
       border-bottom: 1px solid var(--line);
       background: #f5f9fb;
     }
-    .mode-block > summary::-webkit-details-marker { display: none; }
     .issue-line {
       padding: 12px 14px 0;
       color: var(--muted);
@@ -157,42 +154,13 @@
 </head>
 <body>
   <main>
-    <h1>Inline Wrapper Matrix for strong-ja</h1>
-    <p class="lead">Detailed visual comparison for <code>* / **</code> wrappers around <code>inline code</code> and <code>inline link</code>, with left/right context categories.</p>
+    <h1>リンクとコードの境界比較 / Inline Wrapper Matrix</h1>
+    <p class="lead"><code>*</code> や <code>**</code> で囲んだリンクとコードを比較します。行は星印の左側、列は右側の文字を表します。<br>
+      <strong>Y</strong> は強調が成立した箇所、<strong>−</strong> は星印が残った箇所です。セルにポインターを合わせると、入力と出力 HTML を確認できます。</p>
 
-    <section class="panel">
-      <h3>How to read</h3>
-      <ul class="legend-list">
-        <li><code>Y</code>: wrapped as <code>&lt;em&gt;</code> or <code>&lt;strong&gt;</code> around code/link.</li>
-        <li><code>-</code>: marker remains literal for that context.</li>
-        <li>Rows are left context, columns are right context.</li>
-        <li>Boundary labels: Japanese / ASCII letter / digit / ASCII punctuation / Japanese punctuation / space.</li>
-        <li>Cell tooltip shows the source and rendered HTML for the exact case.</li>
-      </ul>
-    </section>
 
-    <section class="panel">
-      <h3>Summary (converted cells)</h3>
-      <table class="summary">
-        <thead><tr><th>Mode</th><th>Pattern</th><th>Converted</th></tr></thead>
-        <tbody><tr><td>japanese-boundary</td><td><code>*`code`*</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>**`code`**</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>*[link](u)*</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>**[link](u)**</code></td><td>16/36</td></tr><tr><td>japanese-boundary-guard (alias: japanese)</td><td><code>*`code`*</code></td><td>16/36</td></tr><tr><td>japanese-boundary-guard (alias: japanese)</td><td><code>**`code`**</code></td><td>16/36</td></tr><tr><td>japanese-boundary-guard (alias: japanese)</td><td><code>*[link](u)*</code></td><td>16/36</td></tr><tr><td>japanese-boundary-guard (alias: japanese)</td><td><code>**[link](u)**</code></td><td>16/36</td></tr><tr><td>aggressive</td><td><code>*`code`*</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>**`code`**</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>*[link](u)*</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>**[link](u)**</code></td><td>36/36</td></tr><tr><td>compatible</td><td><code>*`code`*</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>**`code`**</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>*[link](u)*</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>**[link](u)**</code></td><td>9/36</td></tr></tbody>
-      </table>
-    </section>
-
-    
-  <section class="notes">
-    <h3>Naturalness Notes (boundary-focused)</h3>
-    <ul>
-      <li><code>japanese-boundary</code> and <code>japanese-boundary-guard</code>: conservative when English letters or digits touch the marker, while still recovering Japanese/punctuation-side wrappers.</li>
-      <li><code>aggressive</code>: converts almost everything (maximum recovery, higher over-conversion risk).</li>
-      <li><code>compatible</code>: stays closest to markdown-it output (maximum predictability, minimum recovery).</li>
-      <li><code>default (japanese)</code> is an alias of <code>japanese-boundary-guard</code>, so the duplicate row is intentionally omitted.</li>
-    </ul>
-  </section>
-
-    
   <details class="mode-block" open>
-    <summary>japanese-boundary</summary>
+    <summary>japanese（既定 / japanese-boundary-guard）</summary>
     <div class="issue-line">
       <div class="issue-src"><code>メニューではmenu**[ramen](url)**と書きます。</code></div>
       <div class="issue-html">&lt;p&gt;メニューではmenu**&lt;a href="url"&gt;ramen&lt;/a&gt;**と書きます。&lt;/p&gt;</div>
@@ -201,8 +169,8 @@
   <section class="pattern-card">
     <h4><code>*`code`*</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和*`x`*和）、左:空白 / 右:日本語（ *`x`*和）、左:日本語 / 右:和文句読点（和*`x`*。） / 保持例: 左:日本語 / 右:英字（和*`x`*a）、左:英字 / 右:日本語（a*`x`*和）、左:日本語 / 右:数字（和*`x`*1）。</p>
-    <table class="matrix mode-japanese-boundary">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary-guard">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*`x`*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和*`x`*aZ
 html: &lt;p&gt;Z和*&lt;code&gt;x&lt;/code&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*`x`*1Z
@@ -245,8 +213,8 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt; Z&lt;/p&gt;">Y<
   <section class="pattern-card">
     <h4><code>**`code`**</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和**`x`**和）、左:空白 / 右:日本語（ **`x`**和）、左:日本語 / 右:和文句読点（和**`x`**。） / 保持例: 左:日本語 / 右:英字（和**`x`**a）、左:英字 / 右:日本語（a**`x`**和）、左:日本語 / 右:数字（和**`x`**1）。</p>
-    <table class="matrix mode-japanese-boundary">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary-guard">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**`x`**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和**`x`**aZ
 html: &lt;p&gt;Z和**&lt;code&gt;x&lt;/code&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**`x`**1Z
@@ -289,8 +257,8 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt; Z&lt;/p
   <section class="pattern-card">
     <h4><code>*[link](u)*</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和*[x](u)*和）、左:空白 / 右:日本語（ *[x](u)*和）、左:日本語 / 右:和文句読点（和*[x](u)*。） / 保持例: 左:日本語 / 右:英字（和*[x](u)*a）、左:英字 / 右:日本語（a*[x](u)*和）、左:日本語 / 右:数字（和*[x](u)*1）。</p>
-    <table class="matrix mode-japanese-boundary">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary-guard">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*[x](u)*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和*[x](u)*aZ
 html: &lt;p&gt;Z和*&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*[x](u)*1Z
@@ -333,8 +301,8 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt; Z&
   <section class="pattern-card">
     <h4><code>**[link](u)**</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和**[x](u)**和）、左:空白 / 右:日本語（ **[x](u)**和）、左:日本語 / 右:和文句読点（和**[x](u)**。） / 保持例: 左:日本語 / 右:英字（和**[x](u)**a）、左:英字 / 右:日本語（a**[x](u)**和）、左:日本語 / 右:数字（和**[x](u)**1）。</p>
-    <table class="matrix mode-japanese-boundary">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary-guard">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**[x](u)**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和**[x](u)**aZ
 html: &lt;p&gt;Z和**&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**[x](u)**1Z
@@ -376,7 +344,7 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/stron
   </section></div>
   </details>
   <details class="mode-block">
-    <summary>japanese-boundary-guard (alias: japanese)</summary>
+    <summary>japanese-boundary</summary>
     <div class="issue-line">
       <div class="issue-src"><code>メニューではmenu**[ramen](url)**と書きます。</code></div>
       <div class="issue-html">&lt;p&gt;メニューではmenu**&lt;a href="url"&gt;ramen&lt;/a&gt;**と書きます。&lt;/p&gt;</div>
@@ -385,8 +353,8 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/stron
   <section class="pattern-card">
     <h4><code>*`code`*</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和*`x`*和）、左:空白 / 右:日本語（ *`x`*和）、左:日本語 / 右:和文句読点（和*`x`*。） / 保持例: 左:日本語 / 右:英字（和*`x`*a）、左:英字 / 右:日本語（a*`x`*和）、左:日本語 / 右:数字（和*`x`*1）。</p>
-    <table class="matrix mode-japanese-boundary-guard">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*`x`*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和*`x`*aZ
 html: &lt;p&gt;Z和*&lt;code&gt;x&lt;/code&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*`x`*1Z
@@ -429,8 +397,8 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt; Z&lt;/p&gt;">Y<
   <section class="pattern-card">
     <h4><code>**`code`**</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和**`x`**和）、左:空白 / 右:日本語（ **`x`**和）、左:日本語 / 右:和文句読点（和**`x`**。） / 保持例: 左:日本語 / 右:英字（和**`x`**a）、左:英字 / 右:日本語（a**`x`**和）、左:日本語 / 右:数字（和**`x`**1）。</p>
-    <table class="matrix mode-japanese-boundary-guard">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**`x`**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和**`x`**aZ
 html: &lt;p&gt;Z和**&lt;code&gt;x&lt;/code&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**`x`**1Z
@@ -473,8 +441,8 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt; Z&lt;/p
   <section class="pattern-card">
     <h4><code>*[link](u)*</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和*[x](u)*和）、左:空白 / 右:日本語（ *[x](u)*和）、左:日本語 / 右:和文句読点（和*[x](u)*。） / 保持例: 左:日本語 / 右:英字（和*[x](u)*a）、左:英字 / 右:日本語（a*[x](u)*和）、左:日本語 / 右:数字（和*[x](u)*1）。</p>
-    <table class="matrix mode-japanese-boundary-guard">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*[x](u)*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和*[x](u)*aZ
 html: &lt;p&gt;Z和*&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*[x](u)*1Z
@@ -517,8 +485,8 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt; Z&
   <section class="pattern-card">
     <h4><code>**[link](u)**</code> <span class="count">16/36</span></h4>
     <p class="pattern-desc">この表では、日本語・和文句読点・空白に寄った境界は変換されやすく、英字や数字が隣接する境界は保持されやすい傾向です。変換例: 左:日本語 / 右:日本語（和**[x](u)**和）、左:空白 / 右:日本語（ **[x](u)**和）、左:日本語 / 右:和文句読点（和**[x](u)**。） / 保持例: 左:日本語 / 右:英字（和**[x](u)**a）、左:英字 / 右:日本語（a**[x](u)**和）、左:日本語 / 右:数字（和**[x](u)**1）。</p>
-    <table class="matrix mode-japanese-boundary-guard">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+    <table class="matrix mode-japanese-boundary">
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**[x](u)**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-no" title="src: Z和**[x](u)**aZ
 html: &lt;p&gt;Z和**&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**[x](u)**1Z
@@ -570,7 +538,7 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/stron
     <h4><code>*`code`*</code> <span class="count">36/36</span></h4>
     <p class="pattern-desc">この表では境界条件による抑制がほぼ入らず、英字や数字が隣接しても変換されます。代表例: 左:日本語 / 右:日本語（和*`x`*和）、左:空白 / 右:日本語（ *`x`*和）、左:日本語 / 右:和文句読点（和*`x`*。）。</p>
     <table class="matrix mode-aggressive">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*`x`*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和*`x`*aZ
 html: &lt;p&gt;Z和&lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt;aZ&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和*`x`*1Z
@@ -614,7 +582,7 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt; Z&lt;/p&gt;">Y<
     <h4><code>**`code`**</code> <span class="count">36/36</span></h4>
     <p class="pattern-desc">この表では境界条件による抑制がほぼ入らず、英字や数字が隣接しても変換されます。代表例: 左:日本語 / 右:日本語（和**`x`**和）、左:空白 / 右:日本語（ **`x`**和）、左:日本語 / 右:和文句読点（和**`x`**。）。</p>
     <table class="matrix mode-aggressive">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**`x`**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和**`x`**aZ
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt;aZ&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和**`x`**1Z
@@ -658,7 +626,7 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt; Z&lt;/p
     <h4><code>*[link](u)*</code> <span class="count">36/36</span></h4>
     <p class="pattern-desc">この表では境界条件による抑制がほぼ入らず、英字や数字が隣接しても変換されます。代表例: 左:日本語 / 右:日本語（和*[x](u)*和）、左:空白 / 右:日本語（ *[x](u)*和）、左:日本語 / 右:和文句読点（和*[x](u)*。）。</p>
     <table class="matrix mode-aggressive">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和*[x](u)*和Z
 html: &lt;p&gt;Z和&lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt;和Z&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和*[x](u)*aZ
 html: &lt;p&gt;Z和&lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt;aZ&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和*[x](u)*1Z
@@ -702,7 +670,7 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt; Z&
     <h4><code>**[link](u)**</code> <span class="count">36/36</span></h4>
     <p class="pattern-desc">この表では境界条件による抑制がほぼ入らず、英字や数字が隣接しても変換されます。代表例: 左:日本語 / 右:日本語（和**[x](u)**和）、左:空白 / 右:日本語（ **[x](u)**和）、左:日本語 / 右:和文句読点（和**[x](u)**。）。</p>
     <table class="matrix mode-aggressive">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-yes" title="src: Z和**[x](u)**和Z
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/strong&gt;和Z&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和**[x](u)**aZ
 html: &lt;p&gt;Z和&lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/strong&gt;aZ&lt;/p&gt;">Y</td><td class="cell-yes" title="src: Z和**[x](u)**1Z
@@ -754,7 +722,7 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/stron
     <h4><code>*`code`*</code> <span class="count">9/36</span></h4>
     <p class="pattern-desc">この表では markdown-it 互換を優先するため、境界の種類よりリテラル保持が優先されます。保持例: 左:日本語 / 右:日本語（和*`x`*和）、左:空白 / 右:日本語（ *`x`*和）、左:日本語 / 右:和文句読点（和*`x`*。）。</p>
     <table class="matrix mode-compatible">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-no" title="src: Z和*`x`*和Z
 html: &lt;p&gt;Z和*&lt;code&gt;x&lt;/code&gt;*和Z&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*`x`*aZ
 html: &lt;p&gt;Z和*&lt;code&gt;x&lt;/code&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*`x`*1Z
@@ -798,7 +766,7 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;code&gt;x&lt;/code&gt;&lt;/em&gt; Z&lt;/p&gt;">Y<
     <h4><code>**`code`**</code> <span class="count">9/36</span></h4>
     <p class="pattern-desc">この表では markdown-it 互換を優先するため、境界の種類よりリテラル保持が優先されます。保持例: 左:日本語 / 右:日本語（和**`x`**和）、左:空白 / 右:日本語（ **`x`**和）、左:日本語 / 右:和文句読点（和**`x`**。）。</p>
     <table class="matrix mode-compatible">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-no" title="src: Z和**`x`**和Z
 html: &lt;p&gt;Z和**&lt;code&gt;x&lt;/code&gt;**和Z&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**`x`**aZ
 html: &lt;p&gt;Z和**&lt;code&gt;x&lt;/code&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**`x`**1Z
@@ -842,7 +810,7 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;code&gt;x&lt;/code&gt;&lt;/strong&gt; Z&lt;/p
     <h4><code>*[link](u)*</code> <span class="count">9/36</span></h4>
     <p class="pattern-desc">この表では markdown-it 互換を優先するため、境界の種類よりリテラル保持が優先されます。保持例: 左:日本語 / 右:日本語（和*[x](u)*和）、左:空白 / 右:日本語（ *[x](u)*和）、左:日本語 / 右:和文句読点（和*[x](u)*。）。</p>
     <table class="matrix mode-compatible">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-no" title="src: Z和*[x](u)*和Z
 html: &lt;p&gt;Z和*&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;*和Z&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*[x](u)*aZ
 html: &lt;p&gt;Z和*&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;*aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和*[x](u)*1Z
@@ -886,7 +854,7 @@ html: &lt;p&gt;Z &lt;em&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/em&gt; Z&
     <h4><code>**[link](u)**</code> <span class="count">9/36</span></h4>
     <p class="pattern-desc">この表では markdown-it 互換を優先するため、境界の種類よりリテラル保持が優先されます。保持例: 左:日本語 / 右:日本語（和**[x](u)**和）、左:空白 / 右:日本語（ **[x](u)**和）、左:日本語 / 右:和文句読点（和**[x](u)**。）。</p>
     <table class="matrix mode-compatible">
-      <thead><tr><th>左\\右</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
+      <thead><tr><th>左↓<br>右→</th><th>日本語</th><th>英字</th><th>数字</th><th>ASCII記号</th><th>和文句読点</th><th>空白</th></tr></thead>
       <tbody><tr><th>日本語</th><td class="cell-no" title="src: Z和**[x](u)**和Z
 html: &lt;p&gt;Z和**&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;**和Z&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**[x](u)**aZ
 html: &lt;p&gt;Z和**&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;**aZ&lt;/p&gt;">-</td><td class="cell-no" title="src: Z和**[x](u)**1Z
@@ -927,6 +895,25 @@ html: &lt;p&gt;Z &lt;strong&gt;&lt;a href=&quot;u&quot;&gt;x&lt;/a&gt;&lt;/stron
     </table>
   </section></div>
   </details>
+
+    <section class="panel">
+      <h3>強調が成立した件数 / Summary (converted cells)</h3>
+      <table class="summary">
+        <thead><tr><th>モード / Mode</th><th>書き方 / Pattern</th><th>成立件数 / Converted</th></tr></thead>
+        <tbody><tr><td>japanese（既定 / japanese-boundary-guard）</td><td><code>*`code`*</code></td><td>16/36</td></tr><tr><td>japanese（既定 / japanese-boundary-guard）</td><td><code>**`code`**</code></td><td>16/36</td></tr><tr><td>japanese（既定 / japanese-boundary-guard）</td><td><code>*[link](u)*</code></td><td>16/36</td></tr><tr><td>japanese（既定 / japanese-boundary-guard）</td><td><code>**[link](u)**</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>*`code`*</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>**`code`**</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>*[link](u)*</code></td><td>16/36</td></tr><tr><td>japanese-boundary</td><td><code>**[link](u)**</code></td><td>16/36</td></tr><tr><td>aggressive</td><td><code>*`code`*</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>**`code`**</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>*[link](u)*</code></td><td>36/36</td></tr><tr><td>aggressive</td><td><code>**[link](u)**</code></td><td>36/36</td></tr><tr><td>compatible</td><td><code>*`code`*</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>**`code`**</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>*[link](u)*</code></td><td>9/36</td></tr><tr><td>compatible</td><td><code>**[link](u)**</code></td><td>9/36</td></tr></tbody>
+      </table>
+    </section>
+
+
+  <section class="notes">
+    <h3>モードごとの傾向 / Naturalness notes</h3>
+    <ul lang="en">
+      <li>The default mode <code>japanese</code> is an alias for <code>japanese-boundary-guard</code>. They share one set of tables.</li>
+      <li><code>japanese</code> and <code>japanese-boundary</code> tend to preserve literal markers next to ASCII letters and digits.</li>
+      <li><code>aggressive</code> also considers emphasis without Japanese context.</li>
+      <li><code>compatible</code> follows the delimiter rules of markdown-it.</li>
+    </ul>
+  </section>
   </main>
 </body>
 </html>
