@@ -199,7 +199,9 @@ The default punctuation set includes `！` and excludes `。`. With `either: tru
 
 With `mditAttrs: false`, strong-ja restores a soft break that CJK removed between Japanese text and a line starting with `{`, as in `日\n{.x}`. The feature is disabled in `mode: 'compatible'`. It never restores hard breaks or line feeds decoded from `&#10;`.
 
-With `either: true` and `normalizeSoftBreaks: true`, `@peaceroad/markdown-it-cjk-breaks-mod` 0.2.1 can also remove a line feed decoded from `&#10;` when the same paragraph contains a soft break. This happens even without strong-ja.
+[CJK 0.2.2](https://github.com/peaceroad/p7d-markdown-it-cjk-breaks-mod/releases/tag/0.2.2) fixes a bug in 0.2.1 that could remove line feeds decoded from character references. With `either: true` and `normalizeSoftBreaks: true`, `renderInline('*例*文&#10;abc\n別')` returns `<em>例</em>文\nabc別`. The line feed from `&#10;` stays, and CJK removes the soft break after `abc`.
+
+If you customize core rule order, keep `cjk_entity_newlines` before `text_join` so CJK can identify these line feeds. Leave `text_join` out of `coreRulesBeforePostprocess`.
 
 ### Supplementary Han characters and emoji
 

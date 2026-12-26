@@ -35,7 +35,7 @@
   "license": "MIT",
   "devDependencies": {
     "@peaceroad/markdown-it-attrs": "5.0.1-p7d.2",
-    "@peaceroad/markdown-it-cjk-breaks-mod": "^0.2.1",
+    "@peaceroad/markdown-it-cjk-breaks-mod": "^0.2.2",
     "@peaceroad/markdown-it-hr-sandwiched-semantic-container": "^0.14.1",
     "@peaceroad/markdown-it-renderer-image": "^0.17.2",
     "@peaceroad/markdown-it-renderer-inline-text": "^0.12.0",

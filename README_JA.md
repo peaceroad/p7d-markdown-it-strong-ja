@@ -203,7 +203,9 @@ md.renderInline(src)
 
 `mditAttrs: false` の場合は、`日\n{.x}` のように和文の後で `{` から始まる行の直前にあった通常の改行を、CJK が削除したときに復元します。`mode: 'compatible'` では復元しません。強制改行や文字参照 `&#10;` が表す改行は復元の対象外です。
 
-`@peaceroad/markdown-it-cjk-breaks-mod` 0.2.1 では、`either: true` と `normalizeSoftBreaks: true` を併用すると、同じ段落に通常の改行がある場合に `&#10;` 由来の改行も消えることがあります。これは CJK 単独でも起きます。
+[CJK 0.2.2](https://github.com/peaceroad/p7d-markdown-it-cjk-breaks-mod/releases/tag/0.2.2) では、0.2.1 で文字参照による改行まで消えてしまう問題を修正しました。`either: true` と `normalizeSoftBreaks: true` を指定すると、`renderInline('*例*文&#10;abc\n別')` の結果は `<em>例</em>文\nabc別` になります。`&#10;` による改行は残り、`abc` の後の通常の改行だけが消えます。
+
+コアルールの順序を変更するときは、CJK が文字参照による改行を識別できるように、`cjk_entity_newlines` を `text_join` より前に置いてください。`coreRulesBeforePostprocess` には `text_join` を指定しないでください。
 
 ### 補助平面の漢字と絵文字
 
